@@ -1,0 +1,23 @@
+name: check guide
+on:
+  push:
+    branches: [claude/check-server-2022]
+    paths: ['check/guide.ps1', '.github/workflows/check-guide.yml']
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: jyu6058-eng/cp-windows, path: a }
+      - uses: actions/checkout@v4
+        with: { repository: jyu6058-eng/cyberpatriot-script-tests, path: b }
+      - shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'; Install-WindowsFeature Web-Server -IncludeManagementTools | Out-Null
+          New-Item C:\cp -ItemType Directory | Out-Null; Copy-Item a\windows-server\*.ps1 C:\cp; Copy-Item b\scripts\Update.ps1 C:\cp; Copy-Item check\guide.ps1 C:\cp
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\cp\guide.ps1
+          exit 0

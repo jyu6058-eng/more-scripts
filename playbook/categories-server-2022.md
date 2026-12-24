@@ -443,7 +443,7 @@ The scripts do not look inside these. First: which program, which version, who u
   - find: `Get-WindowsFeature | Where-Object Installed | Format-Table Name,DisplayName`
   - fix: `Uninstall-WindowsFeature NAME`, only if the README clearly does not need it
   - check: the find command, a restart
-  - risk: **never remove `AD-Domain-Services`, `DNS` on a DC, or a role the README names**
+  - risk: **never remove `AD-Domain-Services`, `DNS` on a DC, or a role the README names**. A server with Certificate Services can neither become a domain controller nor stop being one
 - **(S) [ask] Certificate Services: a template that lets everybody become anybody**
   - find: `certutil.exe -CATemplates`, `Audit.ps1` (ESC1 to ESC8), DC: `Get-ADObject -SearchBase "CN=Certificate Templates,CN=Public Key Services,CN=Services,$((Get-ADRootDSE).configurationNamingContext)" -LDAPFilter '(msPKI-Certificate-Name-Flag:1.2.840.113556.1.4.803:=1)' | Select-Object Name`
   - fix: stop publishing it: `Remove-CATemplate NAME -Force`; or take "Enroll" away from ordinary users
