@@ -1,0 +1,29 @@
+name: check server playbook
+on:
+  push:
+    branches: [claude/check-server-2022]
+permissions:
+  contents: read
+jobs:
+  member:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Roles
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          foreach ($f in 'Web-Server','Web-Scripting-Tools','Web-Ftp-Server','DNS','DHCP','AD-Domain-Services','GPMC','ADCS-Cert-Authority','FS-NFS-Service','SNMP-Service','Print-Server','Hyper-V-PowerShell','RSAT-NFS-Admin') {
+            $r = Install-WindowsFeature $f -IncludeManagementTools -WarningAction SilentlyContinue; "$f $($r.Success) $($r.RestartNeeded)" }
+          Install-AdcsCertificationAuthority -CAType StandaloneRootCA -Force -ErrorAction Continue | Out-String
+          Add-DnsServerPrimaryZone test.example -ZoneFile test.example.dns; Add-DnsServerResourceRecordA -ZoneName test.example -Name agenttest -IPv4Address 10.9.9.9
+          Start-Service DHCPServer; Add-DhcpServerv4Scope -Name t -StartRange 10.9.9.10 -EndRange 10.9.9.20 -SubnetMask 255.255.255.0
+          New-LocalUser agenttest -NoPassword -Description 'pw test' | Out-Null; New-Item C:\testshare -ItemType Directory | Out-Null; New-SmbShare testshare -Path C:\testshare -FullAccess Everyone | Out-Null
+      - name: Commands
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File check\check.ps1 -Out out
+      - name: Result
+        if: always()
+        shell: powershell
+        run: Get-Content out\check.txt -Encoding utf8
