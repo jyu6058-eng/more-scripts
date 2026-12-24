@@ -40,10 +40,10 @@ Get-NetTCPConnection | Export-Csv C:\agent-backup\evidence\connections.csv -NoTy
 
 - **what runs, who started it**: `Get-CimInstance Win32_Process | Format-Table ProcessId,ParentProcessId,Name,CommandLine -Wrap`
 - **who listens on a port**: `Get-NetTCPConnection -LocalPort PORT -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess | Select-Object Id,Name,Path }`
-- **the other side of a backdoor**: `Get-NetTCPConnection -State Established,SynSent | Format-Table LocalPort,RemoteAddress,RemotePort,OwningProcess`, otherwise in the script or program itself
+- **the other side of a backdoor**: `Get-NetTCPConnection -State Established,SynSent -ErrorAction SilentlyContinue | Format-Table LocalPort,RemoteAddress,RemotePort,OwningProcess`, otherwise in the script or program itself
 - **readable text in a program**: `[regex]::Matches([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('FILE')),'[ -~]{6,}') | ForEach-Object Value | Select-String 'http|\d+\.\d+\.\d+\.\d+'`
 - **Base64 in a command** (`-enc`): `[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('TEXT'))`
-- **which commands were typed**: `Get-Content C:\Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`; scripts that ran: `Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational';Id=4104} -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated,Message`
+- **which commands were typed**: `Get-Content C:\Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt -ErrorAction SilentlyContinue`; scripts that ran: `Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational';Id=4104} -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated,Message`
 - **when a service or task was installed**: System 7045, Security 4697; task: `(Get-ScheduledTask NAME).Date`, Security 4698, files in `C:\Windows\System32\Tasks`
 - **was it started**: `Get-ChildItem C:\Windows\Prefetch -ErrorAction SilentlyContinue` (often off on servers)
 - **what Defender found**: `Get-MpThreatDetection | Format-List InitialDetectionTime,Resources`
@@ -63,6 +63,7 @@ Get-NetTCPConnection | Export-Csv C:\agent-backup\evidence\connections.csv -NoTy
 ## Traps
 
 - Times: Event Viewer shows local time, IIS logs UTC. Write the time zone down, and use the one the question asks for.
-- `Get-WinEvent` with no result reports an error: that means "none found", not "broken".
+- `Get-WinEvent` with no result reports an error: that means "none found", not "broken". Without `-MaxEvents` or a filter it can run for a very long time.
+- A search through the whole disk takes minutes. Search `C:\Users`, `C:\inetpub` and the shares first.
 - Two accounts with almost the same name (`admin`, `adm1n`), a normal file name in the wrong folder (`svchost.exe` outside `System32`).
 - A question about something that you would remove: answer it first, then ask for the removal.

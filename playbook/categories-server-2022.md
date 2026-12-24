@@ -275,8 +275,8 @@ Copy first: `Backup-WebConfiguration -Name agent` (back: `Restore-WebConfigurati
   - check: the pages
   - risk: PHP and Python run through a handler
 - **(S) [do] WebDAV and request filtering**
-  - find: `Get-WindowsFeature Web-DAV-Publishing`, `Get-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering -PSPath 'IIS:\' -Name allowDoubleEscaping,allowHighBitCharacters`, `(Get-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering/verbs -PSPath 'IIS:\' -Name Collection) | Format-Table verb,allowed`
-  - fix: `allowDoubleEscaping` false; deny `TRACE`; WebDAV off **[ask]**
+  - find: `Get-WindowsFeature Web-DAV-Publishing`, `(Get-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering -PSPath 'IIS:\' -Name allowDoubleEscaping).Value`, `(Get-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering/verbs -PSPath 'IIS:\' -Name Collection) | Format-Table verb,allowed`
+  - fix: `Set-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering -PSPath 'IIS:\' -Name allowDoubleEscaping -Value $false`; `Add-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering/verbs -PSPath 'IIS:\' -Name . -Value @{verb='TRACE';allowed='False'}`; WebDAV off **[ask]**
   - check: the pages
   - risk: a program that uploads through WebDAV
 - **(H) [do] Headers that tell the version**
@@ -413,7 +413,7 @@ The scripts do not look inside these. First: which program, which version, who u
   - check: the service starts, the program works
   - risk: changing the account in `services.msc` breaks rights
 - **(H) [ask] MySQL and MariaDB**
-  - find: the path of `my.ini` is in `(Get-CimInstance Win32_Service | Where-Object Name -match 'mysql|maria').PathName`; in it `skip-grant-tables`, `bind-address`, `local-infile`, `secure-file-priv`; `mysql.exe -u root -p -e "SELECT user,host,plugin FROM mysql.user"`
+  - find: the path of `my.ini` is in `(Get-CimInstance Win32_Service | Where-Object Name -match 'mysql|maria').PathName`; in it `skip-grant-tables`, `bind-address`, `local-infile`, `secure-file-priv`; `mysql.exe -u root -pPASSWORD -e "SELECT user,host,plugin FROM mysql.user"` (only `-p` waits for the keyboard; the password is often in the web program's settings)
   - fix: remove `skip-grant-tables`, `bind-address=127.0.0.1` if only this computer uses it, no empty or anonymous accounts
   - check: the program that uses the database
   - risk: the password stands in the program's configuration
@@ -428,7 +428,7 @@ The scripts do not look inside these. First: which program, which version, who u
   - check: sign in
   - risk: old clients without TLS
 - **(H) [ask] Apache, PHP, XAMPP, Tomcat, phpMyAdmin**
-  - find: `Get-ChildItem C:\ -Include httpd.conf,php.ini,tomcat-users.xml,config.inc.php -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName`
+  - find (takes minutes): `Get-ChildItem C:\ -Include httpd.conf,php.ini,tomcat-users.xml,config.inc.php -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName`
   - fix: `Options -Indexes`, `ServerTokens Prod`, `expose_php = Off`, `display_errors = Off`, `allow_url_include = Off`, no standard passwords, phpMyAdmin only from this computer
   - check: the page
   - risk: see `services.md`
@@ -455,7 +455,7 @@ The scripts do not look inside these. First: which program, which version, who u
   - check: the find command
   - risk: a program that asks for names this way
 - **(H) [do] Certificate Services: log**
-  - find: `certutil.exe -getreg CA\AuditFilter`
+  - find: `certutil.exe -getreg CA\AuditFilter` ("cannot find the file" means: never switched on)
   - fix: `certutil.exe -setreg CA\AuditFilter 127`, `auditpol.exe /set /subcategory:"Certification Services" /success:enable /failure:enable`, `Restart-Service CertSvc`
   - check: the find command
   - risk: none
@@ -545,7 +545,7 @@ Order: write down what it is (forensics!), find **everything** that starts it, t
   - check: a new sign-in
   - risk: a wrong `Userinit` stops every sign-in: check it twice
 - **(S) [do] Programs started instead of others (Image File Execution Options), sticky keys**
-  - find: `Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options','HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit' -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.Debugger -or $_.MonitorProcess } | Select-Object PSChildName,Debugger,MonitorProcess`, `Get-AuthenticodeSignature C:\Windows\System32\sethc.exe,C:\Windows\System32\utilman.exe,C:\Windows\System32\osk.exe | Format-Table Path,Status`, `(Get-Item C:\Windows\System32\sethc.exe).VersionInfo.OriginalFilename`
+  - find: `Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options','HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit' -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.Debugger -or $_.MonitorProcess } | Select-Object PSChildName,Debugger,MonitorProcess`, `Get-AuthenticodeSignature C:\Windows\System32\sethc.exe,C:\Windows\System32\utilman.exe,C:\Windows\System32\osk.exe | Format-Table Path,Status`, `(Get-Item C:\Windows\System32\sethc.exe).VersionInfo.OriginalFilename` (normal: `sethc.exe` or `sethc.exe.mui`)
   - fix: remove `Debugger`; replaced files: `sfc.exe /scanfile=C:\Windows\System32\sethc.exe`
   - check: the find command
   - risk: none
@@ -607,7 +607,7 @@ Order: write down what it is (forensics!), find **everything** that starts it, t
   - check: the program starts, the service answers
   - risk: big jumps of a database or web program: ask, snapshot
 - **(S) [ask] Media, archives, password lists**
-  - find: `Get-ChildItem C:\Users,C:\inetpub,C:\Shares -Recurse -Force -File -Include *.mp3,*.mp4,*.avi,*.mkv,*.wav,*.torrent,*.zip,*.7z,*.kdbx,*passw*,*.pcap -ErrorAction SilentlyContinue | Select-Object FullName,Length`
+  - find (takes minutes; `Audit.ps1` searches too): `Get-ChildItem C:\Users,C:\inetpub,C:\Shares -Recurse -Force -File -Include *.mp3,*.mp4,*.avi,*.mkv,*.wav,*.torrent,*.zip,*.7z,*.kdbx,*passw*,*.pcap -ErrorAction SilentlyContinue | Select-Object FullName,Length`
   - fix: copy, then remove
   - check: the find command, also the Recycle Bin (`C:\$Recycle.Bin`)
   - risk: forensics questions first; files that a page or program needs

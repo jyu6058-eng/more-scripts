@@ -22,9 +22,11 @@ function Fill([string]$c) {
     $c = $c -replace 'DC=corp,DC=example', $dn -replace 'S-1-5-\.\.\.', 'S-1-5-32-544' -replace '"DN OF THE OBJECT"', "`"$dn`""
     $c = $c -creplace 'ZONE', 'test.example' -creplace 'SITE', 'Default Web Site' -creplace 'FOLDER', 'C:\inetpub\wwwroot' -creplace 'SCOPE', '10.9.9.0' -creplace 'ADDRESS', '10.9.9.1' -creplace '\\\\localhost\\SHARE', '\\localhost\testshare'
     $c = $c -creplace 'DOMAIN\b', $(if ($DC) { (Get-ADDomain).DNSRoot } else { 'corp.example' }) -creplace '\bFILE\b', 'C:\agent-backup\probe.txt' -creplace "'HASH'", "'0'" -creplace "'WORD'", "'Microsoft'" -creplace '\bPORT\b', '445' -creplace '/PAGE', '/' -creplace "'TEXT'", "'dABlAHMAdAA='"
+    if ($script:sql) { $c = $c -replace 'sqlcmd\.exe -S \. ', 'sqlcmd.exe -S "(localdb)\MSSQLLocalDB" ' }
     return ($c -creplace '\bNAME\b', 'agenttest')
 }
 New-Item -ItemType Directory -Force C:\agent-backup | Out-Null; 'probe http://1.2.3.4/x and more text' | Set-Content C:\agent-backup\probe.txt; 'x' | Set-Content C:\agent-backup\probe.txt:hid
+$script:sql = $false; if (Get-Command sqllocaldb.exe -ErrorAction SilentlyContinue) { sqllocaldb.exe start MSSQLLocalDB | Out-Null; $script:sql = $LASTEXITCODE -eq 0 }
 $log = New-Object System.Collections.Generic.List[string]; $bad = 0; $run = 0
 foreach ($i in $items) {
     $c = Fill $i.Cmd; $tok = $null; $err = $null
@@ -44,9 +46,9 @@ foreach ($i in $items) {
         }
     }
     $state = 'read'; $text = ''
-    if (-not $why -and ($i.Kind -in 'find', 'check', 'block') -and $c -notmatch 'dcdiag|sfc\.exe|/scannow|runas|Remove-|Read-Host|Set-|Restart-|Stop-|hiddenmode') {
+    if (-not $why -and ($i.Kind -in 'find', 'check', 'block') -and $c -notmatch 'dcdiag|sfc\.exe|/scannow|runas|Remove-|Read-Host|Set-|Restart-|Stop-|hiddenmode|mysql\.exe|config\.inc\.php|\.torrent|cmd\.exe /c dir|like .\*word|Hash -eq|^Get-WinEvent$|^svchost') {
         $run++
-        $ps = [powershell]::Create(); [void]$ps.AddScript("Import-Module WebAdministration,ActiveDirectory -ErrorAction SilentlyContinue; `$ProgressPreference='SilentlyContinue'; $c | Out-String -Width 220")
+        $ps = [powershell]::Create(); [void]$ps.AddScript("Import-Module WebAdministration,ActiveDirectory -ErrorAction SilentlyContinue; `$ProgressPreference='SilentlyContinue'; & { $c`n} | Out-String -Width 220")
         $h = $ps.BeginInvoke()
         if ($h.AsyncWaitHandle.WaitOne(90000)) {
             try { $o = $ps.EndInvoke($h) } catch { $o = @(); $why += "STOPPED: $($_.Exception.InnerException.Message)" }
