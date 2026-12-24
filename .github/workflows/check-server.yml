@@ -2,6 +2,7 @@ name: check server playbook
 on:
   push:
     branches: [claude/check-server-2022]
+    paths: ['check/check.ps1', '.github/workflows/check-server.yml']
 permissions:
   contents: read
 jobs:
