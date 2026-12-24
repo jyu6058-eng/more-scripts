@@ -48,6 +48,20 @@ Commands can be copied as they are; NAME, GROUP, ZONE stand for the real thing. 
   - find: README
   - fix: set exactly that one
   - check: sign in
+- **(S) Files that keep people out or let strangers in: `/etc/nologin`, `/etc/security/access.conf`, `/etc/ftpusers`, `.rhosts`, `/etc/hosts.equiv`**
+  - find: `ls -l /etc/nologin /etc/hosts.equiv /etc/ssh/shosts.equiv /root/.[rs]hosts /home/*/.[rs]hosts`, `grep -v '^#' /etc/security/access.conf /etc/ftpusers`
+  - fix: remove the file or the line
+  - check: sign in as the user
+  - risk: `root` belongs into `/etc/ftpusers`
+- **(H) Who may use cron and at**
+  - find: `ls -l /etc/cron.allow /etc/cron.deny /etc/at.allow /etc/at.deny`
+  - fix: only the people the README names, one per line. Then `chown root:crontab /etc/cron.allow; chmod 640 /etc/cron.allow` (`at.allow`: group `daemon`), or cron cannot read it and refuses everybody
+  - check: `crontab -l` as an allowed and as a refused user
+  - risk: a user with a needed job
+- **(H) Settings for new accounts: shell, rights of the home folder, days until an account is locked**
+  - find: `grep -v '^#' /etc/adduser.conf /etc/default/useradd`
+  - fix: `/etc/adduser.conf`: `DIR_MODE=0700` or `0750` (Debian 12 already uses 0700, leave that), `DSHELL=/bin/bash`; `/etc/default/useradd`: `INACTIVE=30`
+  - check: create a test user, look, delete it
 
 ## 2. Passwords and sign-in
 - **(S) Lockout is configured but never counts (`authfail` behind `pam_deny`)**
@@ -175,6 +189,21 @@ Commands can be copied as they are; NAME, GROUP, ZONE stand for the real thing. 
   - fix: own computer only
   - check: send from outside
   - risk: other computers that send through it
+- **(H) The database writes no log**
+  - find: `runuser -u postgres -- psql -c 'show log_connections' -c 'show log_destination'`, `mysql -e "show variables like '%log%'"`
+  - fix: PostgreSQL: `log_connections = on` (leave `logging_collector` off: Debian writes to `/var/log/postgresql` anyway); MySQL: `log_error`
+  - check: sign in wrongly once, look into the log
+  - risk: a small disk
+- **(H) Printing open to the network**
+  - find: `grep -nE '^(Listen|Port|Browsing)|Allow' /etc/cups/cupsd.conf`
+  - fix: `Listen localhost:631`, no `Allow all`
+  - check: `ss -tln | grep 631`
+  - risk: a printer server for others
+- **(H) Samba does not require signed connections**
+  - find: `testparm -sv 2>/dev/null | grep -i 'server signing'`
+  - fix: `server signing = mandatory`
+  - check: connect as a user
+  - risk: very old clients
 
 ## 6. Malware and persistence
 - **(S) Runs at every package installation**
@@ -218,6 +247,16 @@ Commands can be copied as they are; NAME, GROUP, ZONE stand for the real thing. 
   - fix: blacklist, remove
   - check: restart
   - risk: drivers of the virtual machine
+- **(S) Small files that run something: `/etc/needrestart`, `/usr/lib/systemd/system-sleep`, `/etc/sysusers.d`, `/etc/modprobe.d`, `/etc/hosts.allow` with `spawn`, `/etc/bash.bashrc`**
+  - find: `find /etc /usr/lib/systemd -newer /var/lib/dpkg/info/base-files.list -type f`, then `dpkg -S` for each
+  - fix: comment out the line, copy and remove the program
+  - check: search for the program's path in `/etc` and `/usr/lib/systemd`: nothing may start it any more
+  - risk: a unit whose start command is missing does not start
+- **(H) Git runs foreign hooks for everybody**
+  - find: `git config --system -l`, `cat /etc/gitconfig`
+  - fix: remove `core.hooksPath`, `core.sshCommand`, `core.pager`
+  - check: `git config --system -l`
+  - risk: hooks of a development team
 
 ## 7. Software, updates, files
 - **(S) Updates blocked: pin, hold, blacklist, source with `Enabled: no`, timer drop-in, proxy, Firefox policy**
@@ -245,6 +284,16 @@ Commands can be copied as they are; NAME, GROUP, ZONE stand for the real thing. 
   - fix: new version or remove
   - check: `--version`
   - risk: README application
+- **(H) The README wants a virus scanner**
+  - find: README, `dpkg -l 'clamav*'`
+  - fix: install `clamav`; `systemctl stop clamav-freshclam; freshclam; systemctl start clamav-freshclam`; a scan with `clamscan -r -i /home`
+  - check: `clamscan --version` shows a new date
+  - risk: needs much memory while it scans
+- **(S) Files in the web folder that everybody can download: `.git`, `*.bak`, `*.sql`, `phpinfo.php`**
+  - find (also in each `DocumentRoot` and `root` of the web server, see `grep -rhE 'DocumentRoot|root ' /etc/apache2/sites-enabled /etc/nginx/sites-enabled`): `find /var/www -name .git -o -name '*.bak' -o -name '*.sql'`
+  - fix: move them out of the web folder
+  - check: `curl -I http://localhost/FILE` says 404
+  - risk: files the site needs
 
 ## 8. Logs and traces
 - **(S) Logging runs but writes nothing: `Storage=none`, no `auth,authpriv` line, `-e 0` in the audit rules**

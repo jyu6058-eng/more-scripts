@@ -5,7 +5,8 @@ answer its forensics questions, and break nothing it needs. The scripts below do
 what they cannot do: read, look, decide, and check.
 
 Read this file completely before the first command. Read `playbook/forensics.md` before step 3, and
-`playbook/linux.md`, `playbook/windows.md` or `playbook/freebsd.md` before step 5, and `playbook/categories.md` (Linux) before step 7. Read the entry of each critical
+`playbook/linux.md`, `playbook/windows.md` or `playbook/freebsd.md` before step 5, and `playbook/categories.md` (Linux) or
+`playbook/categories-freebsd.md` (FreeBSD) before step 7. Read the entry of each critical
 service in `playbook/services.md` before you touch that service.
 
 ## Stop conditions: check these first
@@ -42,7 +43,7 @@ Copy them to the image. They work alone, without this playbook.
 |---|---|---|
 | `ccp-evidence.py` (Linux) | `sudo python3 ccp-evidence.py --out /root/evidence.txt` | never changes anything |
 | `ccp-script.sh` (Linux) | `sudo bash ccp-script.sh --no-color --config FILE --audit` | `--apply` instead of `--audit`; undo: `--undo RUN_ID` |
-| `ccp-freebsd.sh` (FreeBSD) | `sh ccp-freebsd.sh --config FILE --audit` | `--apply`; undo: `--undo RUN_ID` |
+| `ccp-freebsd.sh` (FreeBSD) | `sh ccp-freebsd.sh --config FILE --readme README.txt --audit` | `--apply`; undo: `--undo RUN_ID` |
 | `Audit.ps1` (Windows) | `.\Audit.ps1` | never changes anything |
 | `Users.ps1` (Windows) | `.\Users.ps1 -ListFile users.txt` | add `-Apply` |
 | `Harden.ps1` (Windows) | `.\Harden.ps1 -DryRun` | without `-DryRun` |
@@ -111,7 +112,7 @@ If you found clearly fewer in a category, keep looking there. If you found many 
 **6. After every category:** test each critical service again as in step 2, and look at the visible scoring report if
 the image has one. Points went down or a penalty appeared: undo the last change first, then find out why.
 
-**7. Second look.** Run the audit again. On Linux, go through `playbook/categories.md` line by line, first the lines marked **(H)**. Every line marked `CRITICAL`, `HIGH`, `WARN`, `[!]` or `[?]` must end in one of
+**7. Second look.** Run the audit again. Go through `playbook/categories.md` (Linux) or `playbook/categories-freebsd.md` (FreeBSD) line by line, first the lines marked **(H)**. Every line marked `CRITICAL`, `HIGH`, `WARN`, `[!]` or `[?]` must end in one of
 three groups: fixed; "the README needs it"; "harmless, because ...". Then read your table from step 1 again, line by
 line, and check each line on the machine. Compare the lists from step 2 with the present state: did anything disappear
 that should not have?

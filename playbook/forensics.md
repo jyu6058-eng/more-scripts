@@ -41,6 +41,21 @@ Answer them **before** you change anything. Each is usually worth more than one 
 - **hidden data**: `Get-Item FILE -Stream *`, then `Get-Content FILE -Stream NAME`; hidden attribute: `-Force`
 - **a share**: `Get-SmbShare`, `Get-SmbShareAccess NAME`
 
+## FreeBSD
+
+- **who owns, when, which number**: `stat -x FILE`, `ls -lo FILE` (also flags), `find / -user NAME`, `find / -inum NUMBER`
+- **a hash**: `md5 FILE`, `sha256 FILE`, `sha1 FILE`
+- **which package a file is from**: `pkg which FILE`; what a package installed: `pkg info -l NAME`; when: `pkg query '%t %n' | sort -n | tail` (then `date -r NUMBER`)
+- **an account**: `pw usershow NAME`; what was done with accounts and when: `cat /var/log/userlog`
+- **who signed in**: `last`, `lastlogin`, `grep -E 'Accepted|Failed' /var/log/auth.log`; older logs: `bzcat /var/log/auth.log.*.bz2`
+- **what `auditd` recorded**: `praudit -l /var/audit/* | grep NAME`
+- **a program that runs or listens**: `sockstat -46l`, `procstat -b PID` (its file), `procstat -e PID` (its environment), `procstat -f PID` or `fstat -p PID` (open files), `ps -o ppid,lstart,command -p PID`
+- **how something starts**: `/etc/crontab`, `/var/cron/tabs`, `/usr/local/etc/rc.d`, `service -e`, `/etc/rc.conf`, `at -l`
+- **hidden data**: `lsextattr user FILE`, then `getextattr user NAME FILE`; access lists: `getfacl FILE`
+- **a deleted or changed file**: `zfs list -t snapshot`, then look in `/DATASET/.zfs/snapshot`; the original `/etc` is in `/var/db/etcupdate/current/etc`
+- **a jail**: `jls`, `jexec NAME COMMAND`
+- **other tools**: Base64 `b64decode -r` or `openssl base64 -d`, hex `hexdump -C FILE`, readable text `strings FILE`
+
 ## Decoding
 
 - **letters, digits, `+/`, often `=` at the end**: Base64: `echo 'TEXT' | base64 -d` (sometimes twice); PowerShell `-enc` text is Base64 of UTF-16: add `| iconv -f UTF-16LE`

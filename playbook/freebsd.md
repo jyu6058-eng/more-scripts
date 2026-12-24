@@ -2,6 +2,11 @@
 
 `ccp-freebsd.sh` covers 14 sections and asks before each change. Work as root. Keep a second session open for SSH, pf and PAM.
 
+Before the first run, fill in the config file: an empty list means "not known", then nobody is deleted and no service is stopped. Write `none` if the README names nobody.
+`CRITICAL_SERVICES` also takes the names of the server's own programs, `REQUIRED_SOFTWARE` the packages that must stay. With `--readme FILE` (plain text or HTML) the script shows
+what the README says next to a question. It does not understand the sentence: **you decide**. Before the firewall question, read the list of ports that would be closed.
+The checklist for the second look is `categories-freebsd.md`.
+
 - **Users:** `pw usershow -a`, `pw groupshow -a`. Members of `wheel` and `operator` against the README, new accounts and groups it asks for (`pw useradd NAME -m -G GROUP`),
   login classes, `toor`, shells of system accounts, `~/.ssh/authorized_keys` of every home, `/usr/local/etc/sudoers.d`, `doas.conf`.
 - **Policy:** the default class in `/etc/login.conf` (then `cap_mkdb /etc/login.conf`), `/etc/pam.d` (`pam_passwdqc`), other login classes that people use.

@@ -1,5 +1,14 @@
 # Linux: what the scripts leave open (Mint, Ubuntu, Debian)
 
+**What the script says next to a question.** It looks every program, file, name and port up in the README:
+
+- "Kept, the README says: ..." The sentence is clear, nothing is asked. Read it anyway: if the script understood it wrongly, remove the thing by hand.
+- "The README mentions it: ..." **You decide.** Answer `n` if the sentence means that somebody or something needs it, even if it also forbids other things ("all other hacking tools must be removed").
+- "The README says that it has to go: ..." Answer `y`.
+- No sentence at all: the README does not know the name. That proves nothing: look what runs, who uses it and which job starts it before you answer `y`.
+
+"These programs listen now and could not be reached any more: ..." stands before the firewall question. Compare every port with the README first.
+
 `ccp-script.sh` does the standard settings. Below: what needs a person's judgement, in order of points.
 
 **Start with this list. It finds more than any other single step:** which settings files are not as their package delivered them?
