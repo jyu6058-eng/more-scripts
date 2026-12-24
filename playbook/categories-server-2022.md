@@ -11,12 +11,12 @@ Rule for every line: look, compare with the README, copy, change, then **check t
 ## 1. Users and groups
 - **(S) [ask] Accounts that the README does not name**
   - find: `Get-LocalUser | Format-Table Name,Enabled,SID,Description`; DC: `Get-ADUser -Filter * -Properties Description | Format-Table SamAccountName,Enabled,SID,Description`
-  - fix: `Users.ps1 -Readme auto -Apply`, or `Remove-LocalUser NAME`, DC: `Remove-ADUser NAME`
+  - fix: `Users.ps1 -Readme auto -Apply`, or `Remove-LocalUser NAME`, DC: `Remove-ADUser NAME -Confirm:$false`
   - check: the find command
   - risk: an account that runs a service or task (`Get-CimInstance Win32_Service | Where-Object StartName -match 'NAME'`). Forensics questions about it first
 - **(S) [ask] People with admin rights who should not have them, also through nested groups**
   - find: `Get-LocalGroupMember -SID S-1-5-32-544`; DC: `foreach ($g in 'Administrators','Domain Admins','Enterprise Admins','Schema Admins') { "$g : $((Get-ADGroupMember $g -Recursive).SamAccountName -join ', ')" }`
-  - fix: `Remove-LocalGroupMember -SID S-1-5-32-544 -Member NAME`; DC: `Remove-ADGroupMember 'Domain Admins' -Members NAME`
+  - fix: `Remove-LocalGroupMember -SID S-1-5-32-544 -Member NAME`; DC: `Remove-ADGroupMember 'Domain Admins' -Members NAME -Confirm:$false`
   - check: the find command
   - risk: the user you work as; an authorized admin must keep the rights through at least one group
 - **(S) [ask] Other powerful groups**
@@ -329,7 +329,7 @@ Test before and after: `Resolve-DnsName NAME -Server 127.0.0.1`, one name inside
   - risk: none known
 - **(H) [ask] Records that lead somewhere wrong**
   - find: `Get-DnsServerZone | Where-Object { -not $_.IsAutoCreated -and $_.ZoneType -eq 'Primary' } | ForEach-Object { Get-DnsServerResourceRecord -ZoneName $_.ZoneName } | Where-Object RecordType -in 'A','CNAME','MX' | Select-Object HostName,RecordType,@{n='Data';e={"$($_.RecordData.IPv4Address)$($_.RecordData.HostNameAlias)$($_.RecordData.MailExchange)"}}`
-  - fix: `Remove-DnsServerResourceRecord -ZoneName ZONE -Name NAME -RRType A`
+  - fix: `Remove-DnsServerResourceRecord -ZoneName ZONE -Name NAME -RRType A -Force`
   - check: `Resolve-DnsName NAME -Server 127.0.0.1`
   - risk: records of servers that are off right now; never touch the `_msdcs` zone
 - **(H) [do] DNS log**
@@ -366,7 +366,7 @@ Test before and after: `Resolve-DnsName NAME -Server 127.0.0.1`, one name inside
   - risk: a different port in the README
 - **(S) [ask] Shares nobody needs, or open to everybody**
   - find: `Get-SmbShare | Where-Object { -not $_.Special } | ForEach-Object { $s = $_; Get-SmbShareAccess $s.Name | ForEach-Object { "$($s.Name) ($($s.Path)): $($_.AccountName) $($_.AccessRight)" } }`, then `icacls.exe FOLDER`
-  - fix: `Revoke-SmbShareAccess NAME -AccountName Everyone -Force`, `Grant-SmbShareAccess NAME -AccountName 'GROUP' -AccessRight Change -Force`; not needed: `Remove-SmbShare NAME`
+  - fix: `Revoke-SmbShareAccess NAME -AccountName Everyone -Force`, `Grant-SmbShareAccess NAME -AccountName 'GROUP' -AccessRight Change -Force`; not needed: `Remove-SmbShare NAME -Force`
   - check: open the share as an authorized user
   - risk: `NETLOGON` and `SYSVOL` on a DC must stay. The smaller of share and folder rights counts
 - **(S) [do] SMB: version 1, signing, guests, anonymous access**
@@ -536,7 +536,7 @@ Order: write down what it is (forensics!), find **everything** that starts it, t
   - risk: a wrong path stops a part of Windows
 - **(S) [ask] Scheduled tasks, also hidden ones**
   - find: `Get-ScheduledTask | Where-Object State -ne 'Disabled' | ForEach-Object { $t = $_; $t.Actions | Where-Object Execute | ForEach-Object { "$($t.TaskPath)$($t.TaskName) [$($t.Principal.UserId)]: $($_.Execute) $($_.Arguments)" } }`; `Audit.ps1` compares with the registry (a task without rights is not shown)
-  - fix: `Disable-ScheduledTask`, later `Unregister-ScheduledTask`
+  - fix: `Disable-ScheduledTask`, later `Unregister-ScheduledTask NAME -Confirm:$false`
   - check: the find command
   - risk: backup and update jobs of the README
 - **(S) [ask] Starts with the sign-in: Run keys, Startup folders, Winlogon, start scripts**

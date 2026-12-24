@@ -7,4 +7,6 @@ if (-not $d) { Stop-Transcript; Copy-Item C:\t\*.txt $o -Force; Start-Sleep 3; S
 Register-ScheduledTask stage3 -User 'CORP\Administrator' -Password 'Throw!Away2026' -RunLevel Highest -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\t\stage3.ps1 $o") -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 2)) | Out-Null
 Start-ScheduledTask stage3; Start-Sleep 20; $s = Get-Date
 while ((Get-ScheduledTask stage3).State -eq 'Running' -and ((Get-Date) - $s).TotalMinutes -lt 40) { Start-Sleep 10 }
-Stop-Transcript; Copy-Item C:\t\*.txt $o -Force; Start-Sleep 3; Stop-Computer -Force
+Stop-Transcript; Copy-Item C:\t\*.txt $o -Force
+Register-ScheduledTask stage4 -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\t\stage4.ps1') | Out-Null
+Restart-Computer -Force

@@ -70,7 +70,7 @@ Open a window with `powershell.exe -NoProfile` as administrator (a planted profi
 **No keyboard?** `Users.ps1 -Apply` and `Update.ps1 -Apply` ask with `Read-Host`. In the same window, first say which answers the user allowed. Everything else is answered with no:
 
 ```powershell
-function global:Read-Host([string]$Prompt) { $a = if ($Prompt -match "Delete local user '(mallory|oldadmin)'|Remove '([^']*\\)?eve' from") { 'y' } else { 'n' }; Write-Host "$Prompt -> $a"; $a }
+function global:Read-Host([string]$Prompt) { $a = if ($Prompt -match "Delete (local|AD) user '(mallory|oldadmin)'|Remove '([^']*\\)?eve' from") { 'y' } else { 'n' }; Write-Host "$Prompt -> $a"; $a }
 .\Users.ps1 -Readme auto -Apply
 Remove-Item function:global:Read-Host
 ```
