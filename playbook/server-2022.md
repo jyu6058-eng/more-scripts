@@ -75,6 +75,10 @@ function global:Read-Host([string]$Prompt) { $a = if ($Prompt -match "Delete loc
 Remove-Item function:global:Read-Host
 ```
 
+**Commands that wait for a key** hang without a keyboard: `net.exe user NAME PASSWORD /add` with more than 14 characters asks a question and then does nothing (use `New-LocalUser` with
+`ConvertTo-SecureString 'PASSWORD' -AsPlainText -Force`), `Remove-ADUser` and most `Remove-...` commands of a role want `-Confirm:$false`, `runas` wants a password.
+After every change look whether it really happened.
+
 `Harden.ps1` does not ask anything. Therefore `-DryRun` first, and one question to the user.
 
 ## 4. Critical services: test before, after every step, after the restart

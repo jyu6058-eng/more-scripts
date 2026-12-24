@@ -2,7 +2,8 @@
 $ProgressPreference = 'SilentlyContinue'; $bad = 0; $all = 0
 function CheckIt([string]$w, [bool]$ok, [string]$n = '') { $script:all++; if (-not $ok) { $script:bad++ }; "$(if ($ok) { 'PASS' } else { 'FAIL' }) guide: $w  $n" }
 Set-Location C:\cp; $me = $env:USERNAME; $d = [Environment]::GetFolderPath('Desktop')
-foreach ($n in 'mallory', 'eve', 'bob') { net.exe user $n 'Plant!Pass2026x' /add | Out-Null }; net.exe localgroup Administrators eve /add | Out-Null
+$pw = ConvertTo-SecureString 'Plant!Pass2026x' -AsPlainText -Force; foreach ($n in 'mallory', 'eve', 'bob') { New-LocalUser $n -Password $pw | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member $n }; Add-LocalGroupMember -SID S-1-5-32-544 -Member eve
+CheckIt '(plant) the accounts are there' (@(Get-LocalUser mallory, eve, bob -ErrorAction SilentlyContinue).Count -eq 3 -and [bool]((Get-LocalGroupMember -SID S-1-5-32-544).Name -match '\\eve$'))
 "<html><body><h2>Authorized Administrators:</h2><pre>$me (you)`n   password: x`n</pre><h2>Authorized Users:</h2><pre>eve`nbob`n</pre><h2>Critical Services:</h2><ul><li>IIS</li><li>Remote Desktop</li></ul></body></html>" | Set-Content "$d\README.html"
 $o = & .\Read-Readme.ps1 *>&1 | Out-String; $rc = $LASTEXITCODE; $o | Set-Content C:\cp\a.txt; CheckIt 'a Read-Readme reads the lists' ($rc -eq 0 -and $o -match 'eve' -and $o -match 'IIS') "exit $rc"
 $o = & .\Audit.ps1 -Quick *>&1 | Out-String; CheckIt 'b Audit makes a report' (@(Get-ChildItem "$d\CP-Audit-*.txt").Count -gt 0) "$(([regex]::Matches($o, '\[!\]')).Count) findings"
