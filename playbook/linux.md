@@ -5,7 +5,7 @@
 **Start with this list. It finds more than any other single step:** which settings files are not as their package delivered them?
 
     dpkg -V 2>/dev/null | grep ' c /'          # changed settings files: read every one, compare with the README
-    find /etc /usr/local /opt -xdev -type f -newer /etc/hostname     # recently changed, also without a package
+    find /etc /usr/local /opt -xdev -type f -cnewer /etc/hostname     # changed after the installation; -cnewer also finds files with a false date
 
 For files that a package generates instead of delivering, compare with its template, for example `/etc/ufw/*.rules` with
 `/usr/share/ufw/iptables/`. A drop-in folder (`*.d`) can hold the one line that switches everything off: read all files in it, not only the known names.
@@ -21,7 +21,7 @@ Commands that only look are safe to run as they are. "Check" is how you prove th
 | Accounts lock after N wrong passwords | Try it with an account that is not yours: N wrong ones, then the right one must fail (`su - bob` from another normal user, or `pamtester login bob authenticate`), then `faillock --user bob --reset`. If it does not lock, look at the **order** of the lines in `common-auth`: nothing that ends the check may stand before `authfail`. |
 | Short passwords are refused | As that user: `passwd` with a short one. `minlen=` on the PAM line beats `pwquality.conf`. |
 | No routing after a restart | `grep -rn ip_forward /etc/sysctl.conf /etc/sysctl.d /usr/lib/sysctl.d /usr/local/lib/sysctl.d /etc/ufw/sysctl.conf`: the firewall sets its own file at every start. |
-| Security updates arrive | `apt-cache policy` lists every source with its priority: the security archive must be there, and not below 500. `unattended-upgrade --dry-run -v` shows the allowed sources. |
+| Security updates arrive | `apt-cache policy` lists every source with its priority (not one whose lists were never loaded: read the source files too): the security archive must be there, and not below 500. `unattended-upgrade --dry-run -v` shows the allowed sources. |
 | Only these people can sign in | Sign in as one allowed and one refused person. |
 
 ## User auditing (most points)

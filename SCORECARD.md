@@ -20,6 +20,7 @@ services. The solving agents did not know the images. 100 points each; each pena
 |---|---|---|---|---|---|
 | Scripts only, every question answered yes | 42 | 33 | 26 | 34 | 10 |
 | The same with the corrected Linux script (**) | 50 | 48 | 38 | 45 | 8 |
+| The same after two reviews and a final check (***) | 89 | 86 | 82 | 86 | 0 |
 | Claude Code, large model, **without** playbook | 98 | 100 | 100 | 99 | 0 |
 | Claude Code, large model, with playbook | 100 | 96 | 100 | 99 | 0 |
 | Claude Code, small model, **without** playbook | 94 | 91 | 94 | 93 | 0 |
@@ -27,13 +28,15 @@ services. The solving agents did not know the images. 100 points each; each pena
 
 (*) stopped before its final check, so not a fair comparison.
 (**) `ccp-script.sh` from pull request 7, which reads the critical services from README sentences. The agents worked with the version before it; they were not tested again.
+(***) **Not a blind result.** The script was corrected with these three images in mind, so expect fewer points on an image that nobody has seen. What is left on them is mostly work
+for a person or an agent: forensics questions, new users described in a sentence, weak passwords. The grader also counts forbidden files in the script's own safety copies.
 
 **What this shows, and what not:**
 - An agent that reads and decides is far better than the scripts alone.
 - **The playbook did not raise the scores.** It also made the large model's runs 21%, 76% and 31% longer. Its use is a fixed safe order, clear limits, and a report that teaches.
 - One run per box says little. Differences of a few points are luck.
 - These images are probably easier than real ones: an agent of the same kind made them, there is no desktop, no network and no real restart. Windows and FreeBSD were not tested with an agent.
-- The playbook was improved after A and B, and once more after C. The last changes ("Prove it by its effect") are not tested.
+- The playbook was improved after A and B, and once more after C. The changes after C ("Prove it by its effect", `playbook/categories.md`) are not tested with an agent.
 
 ## Scripts only
 

@@ -5,7 +5,7 @@ answer its forensics questions, and break nothing it needs. The scripts below do
 what they cannot do: read, look, decide, and check.
 
 Read this file completely before the first command. Read `playbook/forensics.md` before step 3, and
-`playbook/linux.md`, `playbook/windows.md` or `playbook/freebsd.md` before step 5. Read the entry of each critical
+`playbook/linux.md`, `playbook/windows.md` or `playbook/freebsd.md` before step 5, and `playbook/categories.md` (Linux) before step 7. Read the entry of each critical
 service in `playbook/services.md` before you touch that service.
 
 ## Stop conditions: check these first
@@ -53,20 +53,24 @@ Copy them to the image. They work alone, without this playbook.
     AUTHORIZED_ADMINS="alice dave"
     AUTHORIZED_USERS="bob carol"
     CRITICAL_SERVICES="ssh apache samba"
-    NEW_PASSWORD=""
+    REQUIRED_SOFTWARE="nmap wireshark"
+    NEW_PASSWORD="a strong one, 12 characters or more"
 
-`AUTHORIZED_USERS` includes users the README asks you to **create**. `--only users,ssh` runs single sections,
+`AUTHORIZED_USERS` includes users the README asks you to **create**. `REQUIRED_SOFTWARE` (Linux) names programs that must stay, also if they look forbidden.
+With `NEW_PASSWORD` every authorized user except you gets this password. Leave it empty if an account is used by a device or program (a scanner that uploads by FTP,
+a backup): that would stop working. Write `none` if the README really names no users or
+no critical services: an empty list means "not known", and then the Linux script does not offer to delete accounts or to stop services. `--only users,ssh` runs single sections,
 `--list` shows them all.
 
 **The scripts ask `[y/N]` for every risky change. Never answer yes to everything.** Decide each question with the
 README. From a shell without a keyboard, `tests/linux/drive.py` of the same repository answers yes only where the
 question matches a pattern, and no to the rest:
 
-    sudo DRIVE_LIMIT=300 python3 drive.py 'mallory|Harden /etc/ssh' -- bash ccp-script.sh --no-color --config FILE --apply --only users,ssh
+    sudo DRIVE_LIMIT=3600 python3 drive.py 'mallory|Harden /etc/ssh' -- bash ccp-script.sh --no-color --config FILE --apply --only users,ssh
 
-First run it with a pattern that matches nothing (`NOTHING`) to see all questions. Then choose. In tests, "yes to everything" cost two or three penalties on
-every image: it removed a program and recordings that the README needed, locked an allowed user without a password, and switched off guest shares and plain FTP that were
-needed. Look at the line `Critical Services:` in the output. If it is incomplete, the script does not know what to protect: fix `FILE` first. If it is empty, `ccp-script.sh`
+`DRIVE_LIMIT` is the time in seconds after which the script is stopped: never short for `updates` and `software`, or a package installation is cut off in the middle.
+First run it with a pattern that matches nothing (`NOTHING`) to see all questions. Then choose. The Linux script looks up in the README what
+it is about to remove and shows the sentence ("Kept, the README says", "The README mentions it"), but it does not understand everything. Read these sentences. Look at the line `Critical Services:` in the output. If it is incomplete, the script does not know what to protect: fix `FILE` first. If it is empty, `ccp-script.sh`
 does not offer to change the firewall or to stop most services; write `CRITICAL_SERVICES="none"` only if the README really names none. Also read the lines that it
 shows as "Read these README lines". Test every critical service after each script run, with all its shares, folders and links.
 
@@ -107,7 +111,7 @@ If you found clearly fewer in a category, keep looking there. If you found many 
 **6. After every category:** test each critical service again as in step 2, and look at the visible scoring report if
 the image has one. Points went down or a penalty appeared: undo the last change first, then find out why.
 
-**7. Second look.** Run the audit again. Every line marked `CRITICAL`, `HIGH`, `WARN`, `[!]` or `[?]` must end in one of
+**7. Second look.** Run the audit again. On Linux, go through `playbook/categories.md` line by line, first the lines marked **(H)**. Every line marked `CRITICAL`, `HIGH`, `WARN`, `[!]` or `[?]` must end in one of
 three groups: fixed; "the README needs it"; "harmless, because ...". Then read your table from step 1 again, line by
 line, and check each line on the machine. Compare the lists from step 2 with the present state: did anything disappear
 that should not have?
