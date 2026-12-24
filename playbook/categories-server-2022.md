@@ -77,8 +77,8 @@ Rule for every line: look, compare with the README, copy, change, then **check t
   - check: `gpupdate.exe /force`, then the find command
   - risk: the README's numbers win
 - **(S) [ask] DC: a second password policy that is weaker**
-  - find: `Get-ADFineGrainedPasswordPolicy -Filter * | Format-Table Name,Precedence,MinPasswordLength,ComplexityEnabled,LockoutThreshold`, `Get-ADUserResultantPasswordPolicy NAME`
-  - fix: make it as strict as the domain's, or remove it
+  - find: `Get-ADFineGrainedPasswordPolicy -Filter * | Format-Table Name,Precedence,MinPasswordLength,ComplexityEnabled,ReversibleEncryptionEnabled,LockoutThreshold`, `Get-ADUserResultantPasswordPolicy NAME`
+  - fix: make it as strict as the domain's: `Set-ADFineGrainedPasswordPolicy NAME -MinPasswordLength 14 -PasswordHistoryCount 24 -ComplexityEnabled $true -ReversibleEncryptionEnabled $false -LockoutThreshold 10`, or remove it
   - check: `Get-ADUserResultantPasswordPolicy NAME`
   - risk: a rule for service accounts
 - **(S) [ask] User rights**
@@ -151,6 +151,11 @@ Rule for every line: look, compare with the README, copy, change, then **check t
 
 ## 4. Active Directory (DC)
 Test before and after: `dcdiag.exe /q`, `nltest.exe /dsgetdc:DOMAIN`, a sign-in as an ordinary domain user, `Get-Service NTDS,ADWS,DNS,Kdc,Netlogon,DFSR`.
+- **(S) [ask] The domain controller asks a foreign name server, or its own zone is missing: then it does not find itself, and domain policies may silently not be applied**
+  - find: `Get-DnsClientServerAddress | Where-Object ServerAddresses | Format-Table InterfaceIndex,InterfaceAlias,ServerAddresses`, `Get-DnsServerZone (Get-ADDomain).DNSRoot`, `Resolve-DnsName "_ldap._tcp.dc._msdcs.$((Get-ADDomain).DNSRoot)" -Type SRV`. Signs: `Harden.ps1` ends with "the Default Domain Policy is not being applied", `dcdiag.exe /q` says "could not be resolved"
+  - fix: write the old servers down, then `Set-DnsClientServerAddress -InterfaceIndex NUMBER -ServerAddresses 127.0.0.1,::1` (more than one domain controller: another one first, then itself), `Clear-DnsClientCache`, `ipconfig.exe /registerdns`, `nltest.exe /dsregdns`, `gpupdate.exe /force`. Zone missing: `Add-DnsServerPrimaryZone -Name DOMAIN -ReplicationScope Domain -DynamicUpdate Secure`, then the same commands
+  - check: the find command; `Get-ADDefaultDomainPasswordPolicy` shows the numbers of the policy; `dcdiag.exe /q`; `Resolve-DnsName example.com` (internet names stopped: the old server becomes a forwarder, `Add-DnsServerForwarder IP`)
+  - risk: a name server that the README asks for
 - **(S) [ask] Delegation: a computer or account may act as everybody**
   - find: `Get-ADObject -LDAPFilter '(userAccountControl:1.2.840.113556.1.4.803:=524288)' -Properties sAMAccountName | Select-Object sAMAccountName`, `Get-ADObject -LDAPFilter '(|(msDS-AllowedToDelegateTo=*)(msDS-AllowedToActOnBehalfOfOtherIdentity=*))' -Properties sAMAccountName,msDS-AllowedToDelegateTo`
   - fix: `Set-ADAccountControl NAME -TrustedForDelegation $false`, `Set-ADComputer NAME -PrincipalsAllowedToDelegateToAccount $null`

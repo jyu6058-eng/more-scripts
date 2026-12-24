@@ -1,6 +1,6 @@
 $ProgressPreference = 'SilentlyContinue'; Start-Transcript C:\t\stage2.txt -Append
 $r = (Get-Volume | Where-Object FileSystemLabel -eq 'RESULT').DriveLetter; $o = "${r}:\"
-foreach ($i in 1..60) { try { $d = Get-ADDomain -ErrorAction Stop; if (Test-Path "\\localhost\SYSVOL\corp.example") { break } } catch { }; Start-Sleep 10 }
+foreach ($i in 1..60) { try { $d = Get-ADDomain -ErrorAction Stop; if (Test-Path "\\localhost\SYSVOL\corp.internal") { break } } catch { }; Start-Sleep 10 }
 "domain: $($d.DNSRoot) after $i tries"
 if (-not $d) { Stop-Transcript; Copy-Item C:\t\*.txt $o -Force; Start-Sleep 3; Stop-Computer -Force; exit }; Disable-ScheduledTask stage2 | Out-Null
 # everything else as the administrator of the domain

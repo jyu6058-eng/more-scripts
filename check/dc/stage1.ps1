@@ -5,5 +5,5 @@ Set-NetFirewallProfile -All -Enabled True
 Install-WindowsFeature AD-Domain-Services, DNS, DHCP, GPMC, Web-Server, Web-Scripting-Tools, Web-Ftp-Server -IncludeManagementTools | Format-List Success, RestartNeeded
 Register-ScheduledTask stage2 -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\t\stage2.ps1') | Out-Null
 $pw = ConvertTo-SecureString 'Throw!Away2026' -AsPlainText -Force
-Install-ADDSForest -DomainName corp.example -DomainNetbiosName CORP -InstallDns -SafeModeAdministratorPassword $pw -Force -NoRebootOnCompletion | Format-List
+Install-ADDSForest -DomainName corp.internal -DomainNetbiosName CORP -InstallDns -SafeModeAdministratorPassword $pw -Force -NoRebootOnCompletion | Format-List
 Stop-Transcript; Restart-Computer -Force

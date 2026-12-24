@@ -14,4 +14,12 @@ $o = & .\Harden.ps1 -DryRun -CriticalService AD, DNS *>&1 | Out-String; CheckIt 
 $o = & .\Harden.ps1 -CriticalService AD, DNS *>&1 | Out-String; $o | Set-Content C:\t\dcharden.txt; CheckIt 'Harden runs to the end' ($o -match 'Next steps') "$(([regex]::Matches($o, 'FAILED')).Count) FAILED lines"
 gpupdate.exe /force | Out-Null; Start-Sleep 20; $p = Get-ADDefaultDomainPasswordPolicy; CheckIt 'domain password rules' ($p.MinPasswordLength -ge 10 -and $p.LockoutThreshold -gt 0) "length $($p.MinPasswordLength), lockout $($p.LockoutThreshold)"
 $b = (Get-ChildItem $d, C:\ProgramData -Directory -Filter 'CP-Backup-*' -ErrorAction SilentlyContinue | Select-Object -Last 1).FullName; CheckIt 'copy of the domain policies' (Test-Path "$b\domain-GPOs") $b
+[regex]::Matches($o, '(?m)^\s*(WARNING|FAILED).*$') | ForEach-Object { "      Harden: $($_.Value.Trim())" }
+function State([string]$w) { Clear-DnsClientCache; $q = Get-ADDefaultDomainPasswordPolicy; $r = [pscustomobject]@{ Srv = [bool](Resolve-DnsName '_ldap._tcp.dc._msdcs.corp.internal' -Type SRV -ErrorAction SilentlyContinue | Where-Object Type -eq 'SRV'); Len = $q.MinPasswordLength; Lock = $q.LockoutThreshold; Outside = [bool](Resolve-DnsName example.com -ErrorAction SilentlyContinue); Diag = (dcdiag.exe /q | Out-String).Trim() -replace '\s+', ' ' }; Write-Host "STATE $w : finds itself $($r.Srv), length $($r.Len), lockout $($r.Lock), internet names $($r.Outside), dcdiag [$($r.Diag)]"; $r }
+$null = State 'after Harden'; $if = (Get-NetAdapter | Where-Object Status -eq Up | Select-Object -First 1).InterfaceIndex
+Get-DnsClientServerAddress | Where-Object ServerAddresses | ForEach-Object { "      name servers before: $($_.InterfaceIndex) $($_.InterfaceAlias) $($_.ServerAddresses -join ',')" }
+Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 10.0.2.3, 'fec0:0:0:ffff::1'; Set-ADDefaultDomainPasswordPolicy corp.internal -MinPasswordLength 3; gpupdate.exe /force | Out-Null; Start-Sleep 20
+$s = State 'foreign name server planted'; CheckIt '(plant) it does not find itself any more' (-not $s.Srv) "policy applied anyway: $($s.Len -eq 14)"
+Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 127.0.0.1, ::1; Clear-DnsClientCache; ipconfig.exe /registerdns | Out-Null; nltest.exe /dsregdns | Out-Null; gpupdate.exe /force | Out-Null; Start-Sleep 20
+$s = State 'after the fix of the checklist'; CheckIt 'it finds itself again' $s.Srv; CheckIt 'the policy is applied again' ($s.Len -eq 14); CheckIt 'internet names still work' $s.Outside
 "TOTAL dc scripts $bad failed of $all"
