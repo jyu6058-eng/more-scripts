@@ -21,29 +21,18 @@ function Try-Policy([string]$w, [int]$n) {
     [Console]::Out.Flush()
 }
 $me = Split-Path -Parent $PSCommandPath; Set-Location "$me\cp"; $if = (Get-NetAdapter | Where-Object Status -eq Up | Select-Object -First 1).InterfaceIndex
+function Foreign { Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 10.0.2.3, 'fec0:0:0:ffff::1'; Clear-DnsClientCache }
+function Repair { Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 127.0.0.1,::1; Clear-DnsClientCache; ipconfig.exe /registerdns | Out-Null; nltest.exe /dsregdns | Out-Null }
+function Len { (Get-ADDefaultDomainPasswordPolicy).MinPasswordLength }
 if ($phase -eq 'first') {
     Try-Policy 'before Harden' 8
-    $o = & .\Harden.ps1 -CriticalService AD, DNS *>&1 | Out-String; "      Harden finished: $($o -match 'Next steps'), warning: $($o -match 'is not being applied')"
-    "      after Harden the domain says $((Get-ADDefaultDomainPasswordPolicy).MinPasswordLength)"
-    Try-Policy 'after Harden' 9
+    $o = & .\Harden.ps1 -CriticalService AD, DNS *>&1 | Out-String; "      Harden finished: $($o -match 'Next steps'), warning: $($o -match 'is not being applied'), domain says $(Len)"
+    foreach ($k in 1..4) { if ((Len) -ge 14) { break }; $g = (gpupdate.exe /force /target:computer | Out-String).Trim() -replace '\s+', ' '; Start-Sleep 8; "GPO healthy server, attempt $k after Harden: domain says $(Len) | $($g.Substring(0, [Math]::Min(200, $g.Length)))"; Start-Sleep 10 }
+    Foreign; Try-Policy 'foreign name server' 15; Repair; Try-Policy 'repaired, at once' 16
+    if ((Len) -ne 16) { Start-Sleep 60; Try-Policy 'repaired, after 1 minute' 17 }
+    if ((Len) -ne 17 -and (Len) -ne 16) { Restart-Service LanmanWorkstation -Force; Start-Service Netlogon; Start-Sleep 5; Try-Policy 'repaired, Workstation service restarted' 18 }
+    if ((Len) -lt 16) { Start-Sleep 240; Try-Policy 'repaired, after 5 minutes' 19 }
+    # and the same once more, repaired only before the restart
+    Foreign; Try-Policy 'foreign name server again' 20; Repair
 }
-else {
-    Try-Policy "after the restart" 10
-    # one setting after the other back to what it was, until it works
-    if ((Get-ADDefaultDomainPasswordPolicy).MinPasswordLength -ne 10) {
-        $hp = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\NetworkProvider\HardenedPaths'
-        $steps = [ordered]@{
-            'hardened UNC paths' = { Remove-Item $hp -Recurse -Force -ErrorAction SilentlyContinue }
-            'SMB encryption' = { Set-SmbServerConfiguration -EncryptData $false -RejectUnencryptedAccess $true -Force }
-            'SMB signing' = { Set-SmbServerConfiguration -RequireSecuritySignature $false -Force; Set-SmbClientConfiguration -RequireSecuritySignature $false -Force }
-            'LDAP signing and binding' = { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters LDAPServerIntegrity 1; Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters LdapEnforceChannelBinding 0 }
-            'NTLM' = { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa LmCompatibilityLevel 3; Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0 NTLMMinClientSec 536870912; Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0 NTLMMinServerSec 536870912 }
-            'secure channel' = { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters FullSecureChannelProtection 0; Restart-Service Netlogon }
-            'anonymous and remote SAM' = { foreach ($n in 'RestrictAnonymous', 'RestrictAnonymousSAM', 'RestrictRemoteSAM') { Remove-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa $n -ErrorAction SilentlyContinue } }
-        }
-        $n = 10; foreach ($k in $steps.Keys) { $n++; & $steps[$k] 2>&1 | Out-Null; Start-Sleep 3; Try-Policy "without: $k" $n; if ((Get-ADDefaultDomainPasswordPolicy).MinPasswordLength -eq $n) { "GPO CAUSE $k"; break } }
-    }
-    # a foreign name server, and the fix of the checklist
-    Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 10.0.2.3, 'fec0:0:0:ffff::1'; Clear-DnsClientCache; Try-Policy 'with a foreign name server' 20
-    Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses 127.0.0.1, ::1; Clear-DnsClientCache; ipconfig.exe /registerdns | Out-Null; nltest.exe /dsregdns | Out-Null; Try-Policy 'name server repaired' 21
-}
+else { "      after the restart, before gpupdate: domain says $(Len)"; Try-Policy 'repaired, after the restart' 21 }
