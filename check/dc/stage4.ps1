@@ -8,4 +8,5 @@ Add-Type -MemberDefinition '[DllImport("advapi32.dll", SetLastError=true, CharSe
 $h = [IntPtr]::Zero; $l += "RESTART sign-in of bob: $([L.W]::LogonUser('bob', 'CORP', 'Plant!Pass2026x', 3, 0, [ref]$h)), with a wrong password: $([L.W]::LogonUser('bob', 'CORP', 'wrong', 3, 0, [ref]$h))"
 $q = Get-ADDefaultDomainPasswordPolicy; $l += "RESTART password rules: length $($q.MinPasswordLength), lockout $($q.LockoutThreshold)"
 $l += "RESTART names: inside $([bool](Resolve-DnsName dc1.corp.internal -Server 127.0.0.1 -ErrorAction SilentlyContinue)) outside $([bool](Resolve-DnsName example.com -Server 127.0.0.1 -ErrorAction SilentlyContinue))"
-$l | Set-Content C:\t\after.txt; Copy-Item C:\t\*.txt $o -Force; Start-Sleep 3; Stop-Computer -Force
+$l | Set-Content C:\t\after.txt; Copy-Item C:\t\*.txt $o -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\gpo.ps1 second | Tee-Object C:\t\gpo2.txt | Out-Null; Copy-Item C:\t\*.txt $o -Force; Start-Sleep 3; Stop-Computer -Force

@@ -7,5 +7,5 @@ Start-Service DHCPServer; Add-DhcpServerInDC -ErrorAction Continue; Add-DhcpServ
 $pw = ConvertTo-SecureString 'Plant!Pass2026x' -AsPlainText -Force
 foreach ($n in 'agenttest', 'planted', 'helper') { New-ADUser $n -AccountPassword $pw -Enabled $true }
 New-Item C:\testshare -ItemType Directory -Force | Out-Null; New-SmbShare testshare -Path C:\testshare -FullAccess Everyone | Out-Null
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\dcguide.ps1 | Tee-Object C:\t\dcguide.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\gpo.ps1 | Tee-Object C:\t\gpo1.txt
 Stop-Transcript
