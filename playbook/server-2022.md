@@ -64,6 +64,8 @@ Open a window with `powershell.exe -NoProfile` as administrator (a planted profi
 
 - `LIST` are the critical services of the README: `RDP`, `SMB`, `IIS`, `FTP`, `DNS`, `DHCP`, `AD`, `Print`, `SSH`, `SQL`, `WinRM`, `SNMP`, `SMTP`, separated by commas. On a domain controller always add `AD,DNS`.
   An unknown name stops the script before it changes anything. Protect that service by hand.
+- Read the last lines of `Harden.ps1` every time. Every `WARNING` and `FAILED` line is work for you. On a domain controller, "the Default Domain Policy is not being applied" means that **no** password or lockout
+  rule counts yet: checklist part 4, first entry.
 - If `Read-Readme.ps1` stops (exit code 2 or 3), read its message. Then write the lists yourself into `C:\cp\users.txt` (`[admins]`, `[users]`, one name per line, `(you)` behind your own) and use `-ListFile C:\cp\users.txt` instead of `-Readme auto`.
 - README only as a web page: ask the user before you use `-AllowOnline`.
 

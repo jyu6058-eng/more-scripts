@@ -4,8 +4,8 @@ foreach ($i in 1..40) { try { Get-ADDomain -ErrorAction Stop | Out-Null; if (Tes
 Start-Sleep 150
 $l = @("RESTART dcdiag [$((dcdiag.exe /q | Out-String).Trim() -replace '\s+', ' ')]", "RESTART nltest $(if (nltest.exe /dsgetdc:corp.internal | Select-String 'successfully') { 'ok' } else { 'FAILED' })")
 $l += "RESTART services: $((Get-Service NTDS, ADWS, DNS, Kdc, Netlogon, DFSR | ForEach-Object { "$($_.Name)=$($_.Status)" }) -join ' ')"
-Add-Type -AssemblyName System.DirectoryServices.AccountManagement; $c = New-Object DirectoryServices.AccountManagement.PrincipalContext 'Domain', 'corp.internal'
-$l += "RESTART sign-in of bob: $($c.ValidateCredentials('bob', 'Plant!Pass2026x')), with a wrong password: $(try { $c.ValidateCredentials('bob', 'wrong') } catch { $_.Exception.InnerException.Message })"
+Add-Type -MemberDefinition '[DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool LogonUser(string u, string d, string p, int t, int v, out IntPtr h);' -Name W -Namespace L
+$h = [IntPtr]::Zero; $l += "RESTART sign-in of bob: $([L.W]::LogonUser('bob', 'CORP', 'Plant!Pass2026x', 3, 0, [ref]$h)), with a wrong password: $([L.W]::LogonUser('bob', 'CORP', 'wrong', 3, 0, [ref]$h))"
 $q = Get-ADDefaultDomainPasswordPolicy; $l += "RESTART password rules: length $($q.MinPasswordLength), lockout $($q.LockoutThreshold)"
 $l += "RESTART names: inside $([bool](Resolve-DnsName dc1.corp.internal -Server 127.0.0.1 -ErrorAction SilentlyContinue)) outside $([bool](Resolve-DnsName example.com -Server 127.0.0.1 -ErrorAction SilentlyContinue))"
 $l | Set-Content C:\t\after.txt; Copy-Item C:\t\*.txt $o -Force; Start-Sleep 3; Stop-Computer -Force
