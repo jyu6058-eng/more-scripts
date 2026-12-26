@@ -1,0 +1,644 @@
+# Problem categories on Windows Server 2022: a checklist
+
+Read `playbook/server-2022.md` first. Go through this list line by line after the scripts.
+
+- **(S)** = `Audit.ps1` or `Harden.ps1` of cp-windows looks at it: check that its finding was dealt with. **(H)** = by hand, no script finds it.
+- **[do]** = you may fix it alone, after a copy. **[ask]** = ask the user first and wait for the answer. The question names the thing, the reason, the README sentence and what could break.
+
+Commands are for Windows PowerShell 5.1 as administrator. NAME, ZONE, SITE, GROUP stand for the real thing. Copies go to `C:\agent-backup`.
+Rule for every line: look, compare with the README, copy, change, then **check the effect, not the setting**. "DC" means: only on a domain controller.
+
+## 1. Users and groups
+- **(S) [ask] Accounts that the README does not name**
+  - find: `Get-LocalUser | Format-Table Name,Enabled,SID,Description`; DC: `Get-ADUser -Filter * -Properties Description | Format-Table SamAccountName,Enabled,SID,Description`
+  - fix: `Users.ps1 -Readme auto -Apply`, or `Remove-LocalUser NAME`, DC: `Remove-ADUser NAME -Confirm:$false`
+  - check: the find command
+  - risk: an account that runs a service or task (`Get-CimInstance Win32_Service | Where-Object StartName -match 'NAME'`). Forensics questions about it first
+- **(S) [ask] People with admin rights who should not have them, also through nested groups**
+  - find: `Get-LocalGroupMember -SID S-1-5-32-544`; DC: `foreach ($g in 'Administrators','Domain Admins','Enterprise Admins','Schema Admins') { "$g : $((Get-ADGroupMember $g -Recursive).SamAccountName -join ', ')" }`
+  - fix: `Remove-LocalGroupMember -SID S-1-5-32-544 -Member NAME`; DC: `Remove-ADGroupMember 'Domain Admins' -Members NAME -Confirm:$false`
+  - check: the find command
+  - risk: the user you work as; an authorized admin must keep the rights through at least one group
+- **(S) [ask] Other powerful groups**
+  - find: `Get-LocalGroup | ForEach-Object { $m = Get-LocalGroupMember $_ -ErrorAction SilentlyContinue; if ($m) { "$($_.Name): $($m.Name -join ', ')" } }`; DC: `foreach ($g in 'Account Operators','Server Operators','Backup Operators','Print Operators','DnsAdmins','Group Policy Creator Owners','Remote Management Users') { "$g : $((Get-ADGroupMember $g -ErrorAction SilentlyContinue).SamAccountName -join ', ')" }`
+  - fix: take out everybody the README does not put there
+  - check: the find command
+  - risk: a backup program or a service account
+- **(S) [do] DC: membership hidden in the primary group**
+  - find: `Get-ADUser -Filter 'PrimaryGroupID -ne 513' -Properties PrimaryGroupID | Format-Table SamAccountName,PrimaryGroupID` (Guest with 514 is normal)
+  - fix: `Add-ADGroupMember 'Domain Users' -Members NAME` (ignore "already a member"), then `Set-ADUser NAME -Replace @{primaryGroupID=513}`, then remove NAME from the old group
+  - check: the find command, `Get-ADPrincipalGroupMembership NAME`
+  - risk: none
+- **(H) [do] Accounts hidden from the sign-in screen**
+  - find: `Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList' -ErrorAction SilentlyContinue`, names ending in `$` in the user lists
+  - fix: remove the value, then decide about the account
+  - check: the find command
+  - risk: computer accounts on a DC also end in `$`, they are normal in `Get-ADComputer -Filter *`
+- **(S) [do] Password never expires, not required, cannot be changed**
+  - find: `Get-LocalUser | Format-Table Name,PasswordRequired,PasswordExpires,UserMayChangePassword`; DC: `Get-ADUser -Filter 'PasswordNeverExpires -eq $true -or PasswordNotRequired -eq $true' -Properties PasswordNeverExpires,PasswordNotRequired | Format-Table SamAccountName,PasswordNeverExpires,PasswordNotRequired`
+  - fix: `Set-LocalUser NAME -PasswordNeverExpires $false`, `net.exe user NAME /passwordreq:yes`; DC: `Set-ADUser NAME -PasswordNeverExpires $false -PasswordNotRequired $false`
+  - check: the find command
+  - risk: accounts that run a service or task: an old password would expire at once and the service stops. Leave those and say so
+- **(S) [ask] Weak or shared passwords of authorized people**
+  - find: README (many accounts with the same password), `Get-ADUser -Filter * -Properties PasswordLastSet`
+  - fix: `Users.ps1 -Readme auto -Apply -ResetPasswords`; it skips you and service accounts and saves a list only administrators can read
+  - check: one sign-in with a new password
+  - risk: devices and programs that sign in with the old one. Tell the user where the list is
+- **(H) [do] An authorized person cannot work: disabled, locked, expired, only at certain hours or computers**
+  - find: `Get-LocalUser | Format-Table Name,Enabled,AccountExpires`; DC: `Get-ADUser -Filter * -Properties LockedOut,AccountExpirationDate,LogonWorkstations,logonHours | Format-Table SamAccountName,Enabled,LockedOut,AccountExpirationDate,LogonWorkstations`
+  - fix: `Enable-LocalUser NAME`; DC: `Enable-ADAccount NAME`, `Unlock-ADAccount NAME`, `Clear-ADAccountExpiration NAME`, `Set-ADUser NAME -LogonWorkstations $null`
+  - check: `runas /user:NAME cmd`, or ask the user to sign in
+  - risk: the README may want exactly this limit
+- **(S) [ask] Guest and the built-in Administrator**
+  - find: `Get-LocalUser | Where-Object { $_.SID -match '-(500|501)$' }`; DC: `Get-ADUser -Filter * | Where-Object { $_.SID -match '-(500|501)$' }`
+  - fix: Guest disabled. Administrator only if the README says so, and never while you work as it
+  - check: the find command
+  - risk: no other admin can sign in
+- **(H) [ask] Accounts and groups the README asks for**
+  - find: README, `Get-LocalGroup`, `Get-ADGroup -Filter *`
+  - fix: `New-LocalGroup GROUP`, `New-ADGroup GROUP -GroupScope Global`, `Add-ADGroupMember GROUP -Members NAME`
+  - check: `Get-ADGroupMember GROUP`
+  - risk: exact spelling, exactly the right members
+- **(S) [do] Passwords in descriptions**
+  - find: `Get-LocalUser | Where-Object Description`; DC: `Get-ADUser -Filter 'Description -like "*"' -Properties Description | Format-Table SamAccountName,Description`
+  - fix: empty the description, change that password **[ask]**
+  - check: the find command
+  - risk: a forensics question may ask for it: write it down first
+- **(H) [ask] DC: sign-in scripts of single users**
+  - find: `Get-ADUser -LDAPFilter '(scriptPath=*)' -Properties ScriptPath | Format-Table SamAccountName,ScriptPath`, then read the script in `\\localhost\NETLOGON`
+  - fix: `Set-ADUser NAME -ScriptPath $null`
+  - check: the find command
+  - risk: scripts that connect needed drives
+
+## 2. Passwords, lockout, local policy
+- **(S) [do] Password and lockout rules**
+  - find: `net.exe accounts`; DC: `Get-ADDefaultDomainPasswordPolicy`
+  - fix: `Harden.ps1`. By hand on a DC in the **Default Domain Policy** (`gpmc.msc`), not in the local policy: it would be overwritten
+  - check: `gpupdate.exe /force`, then the find command
+  - risk: the README's numbers win
+- **(H) [do] DC: `Harden.ps1` reports new password rules, but the old ones are back**
+  - why: a domain keeps these rules in two places, in the file of the Default Domain Policy and in the domain itself. A `Harden.ps1` from before December 25, 2026 only wrote the file, and at the end of its run the old numbers were in it again
+  - find: `Get-ADDefaultDomainPasswordPolicy | Format-List MinPasswordLength,LockoutThreshold,LockoutDuration,MaxPasswordAge` and the file: `Select-String -Path "$env:windir\SYSVOL\sysvol\$((Get-ADDomain).DNSRoot)\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\MACHINE\Microsoft\Windows NT\SecEdit\GptTmpl.inf" -Pattern 'MinimumPasswordLength|LockoutBadCount|MaximumPasswordAge'`. Both must show the new numbers. Is the script new enough? `Select-String -Path .\Harden.ps1 -Pattern 'Set-DomainPolicyNow' -Quiet` says `True`
+  - fix: take the newest `Harden.ps1` and run it again. Or by hand, **after** Harden: set the numbers again in `gpmc.msc`, then `gpupdate.exe /force`. Another `gpupdate.exe` alone does not help: the file itself is wrong, and it still reports success
+  - check: both find commands, once more after a restart
+  - risk: the README's numbers win
+- **(S) [ask] DC: a second password policy that is weaker**
+  - find: `Get-ADFineGrainedPasswordPolicy -Filter * | Format-Table Name,Precedence,MinPasswordLength,ComplexityEnabled,ReversibleEncryptionEnabled,LockoutThreshold`, `Get-ADUserResultantPasswordPolicy NAME`
+  - fix: make it as strict as the domain's: `Set-ADFineGrainedPasswordPolicy NAME -MinPasswordLength 14 -PasswordHistoryCount 24 -ComplexityEnabled $true -ReversibleEncryptionEnabled $false -LockoutThreshold 10`, or remove it
+  - check: `Get-ADUserResultantPasswordPolicy NAME`
+  - risk: a rule for service accounts
+- **(S) [ask] User rights**
+  - find: `New-Item C:\agent-backup -ItemType Directory -Force | Out-Null; secedit.exe /export /cfg C:\agent-backup\sec.inf | Out-Null; Select-String '^Se' C:\agent-backup\sec.inf | ForEach-Object Line`. Read **every** line: debug, act as the system, create a token, load drivers, take ownership, back up, sign in as a service, sign in locally or by Remote Desktop
+  - fix: `Harden.ps1` for the usual ones, the rest in `secpol.msc`; DC: in the Default Domain **Controllers** Policy
+  - check: export again
+  - risk: "deny" rights that hit authorized people; rights that IIS, SQL Server or a backup need
+- **(S) [do] Security options: LAN Manager level, blank passwords, anonymous access, UAC, sign-in message, cached sign-ins**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa | Format-List LmCompatibilityLevel,LimitBlankPasswordUse,RestrictAnonymous,RestrictAnonymousSAM,EveryoneIncludesAnonymous,NoLMHash,RunAsPPL,DisableRestrictedAdmin`
+  - fix: `Harden.ps1`
+  - check: `Audit.ps1 -Quick`
+  - risk: very old devices that only know NTLM version 1
+- **(S) [do] Plain-text passwords in memory (WDigest) and automatic sign-in**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest | Format-List UseLogonCredential`, `Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' | Format-List AutoAdminLogon,DefaultUserName,DefaultPassword`
+  - fix: `UseLogonCredential` 0, `AutoAdminLogon` 0, remove `DefaultPassword`
+  - check: the find command
+  - risk: a kiosk or a scoring image that signs in by itself: ask then
+- **(S) [do] Audit policy**
+  - find: `auditpol.exe /get /category:*`
+  - fix: `Harden.ps1`
+  - check: the find command after `gpupdate.exe /force`
+  - risk: none
+- **(H) [do] PowerShell logging**
+  - find: `Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging -ErrorAction SilentlyContinue`
+  - fix: `EnableScriptBlockLogging` = 1 there
+  - check: `Get-WinEvent -LogName Microsoft-Windows-PowerShell/Operational -MaxEvents 5`
+  - risk: passwords in commands end up in the log
+- **(S) [do] Event logs: size, switched off, cleared**
+  - find: `Get-WinEvent -ListLog Security,System,Application | Format-Table LogName,IsEnabled,MaximumSizeInBytes,LogMode`, `Get-WinEvent -FilterHashtable @{LogName='Security';Id=1102} -MaxEvents 3 -ErrorAction SilentlyContinue`
+  - fix: `wevtutil.exe sl Security /ms:1073741824`
+  - check: the find command
+  - risk: a small disk
+- **(H) [do] The clock**
+  - find: `w32tm.exe /query /source`, `w32tm.exe /query /configuration`
+  - fix: start `W32Time`. The main DC (`(Get-ADDomain).PDCEmulator`) takes the time from a server the README names or `time.windows.com`, all others from the domain
+  - check: `w32tm.exe /query /status`
+  - risk: more than 5 minutes difference in a domain stops sign-ins
+- **(S) [do] Screen lock**
+  - find: `Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Format-List InactivityTimeoutSecs`
+  - fix: `Harden.ps1`
+  - check: the find command
+  - risk: none
+
+## 3. Group Policy (DC)
+- **(S) [ask] A policy that weakens settings**
+  - find: `Get-GPO -All | Format-Table DisplayName,GpoStatus,ModificationTime`, `Get-GPOReport -All -ReportType Html -Path C:\agent-backup\gpo.html`, `gpresult.exe /h C:\agent-backup\result.html /f`
+  - fix: change the setting inside the policy that wins (see `result.html`), after `Backup-GPO -All -Path C:\agent-backup`
+  - check: `gpupdate.exe /force`, the effective value on the machine
+  - risk: other computers of the domain get it too
+- **(S) [ask] Who may change policies**
+  - find: `Get-GPO -All | ForEach-Object { $g = $_; Get-GPPermission -Guid $g.Id -All | Where-Object Permission -match 'Edit' | ForEach-Object { "$($g.DisplayName): $($_.Trustee.Name) $($_.Permission)" } }`
+  - fix: `Set-GPPermission -Name 'POLICY' -TargetName NAME -TargetType User -PermissionLevel GpoRead -Replace`
+  - check: the find command. Normal: Domain Admins, Enterprise Admins, SYSTEM
+  - risk: admins the README names
+- **(S) [ask] Links, blocked inheritance, filters: a good policy that does not apply**
+  - find: `Get-GPInheritance -Target (Get-ADDomain).DistinguishedName`, `Get-ADOrganizationalUnit -Filter * | ForEach-Object { Get-GPInheritance -Target $_.DistinguishedName }`
+  - fix: `Set-GPLink`, `Set-GPInheritance -IsBlocked No`
+  - check: `gpresult.exe /r`
+  - risk: none, if the policy itself is good
+- **(S) [ask] Scripts, programs and tasks in SYSVOL**
+  - find: `Get-ChildItem C:\Windows\SYSVOL\domain -Recurse -File -Include *.ps1,*.bat,*.cmd,*.vbs,*.exe,*.msi,scripts.ini,psscripts.ini,ScheduledTasks.xml,Groups.xml | Select-Object FullName,LastWriteTime`
+  - fix: copy, then remove the entry in the policy and the file
+  - check: the find command, `gpupdate.exe /force`
+  - risk: sign-in scripts that the README describes
+- **(S) [ask] Passwords in policies (`cpassword`)**
+  - find: `Get-ChildItem C:\Windows\SYSVOL\domain -Recurse -Filter *.xml | Select-String -List 'cpassword="[^"]'`
+  - fix: remove the entry, **and** change the password of that account
+  - check: the find command
+  - risk: the account may be needed by a service
+
+## 4. Active Directory (DC)
+Test before and after: `dcdiag.exe /q`, `nltest.exe /dsgetdc:DOMAIN`, a sign-in as an ordinary domain user, `Get-Service NTDS,ADWS,DNS,Kdc,Netlogon,DFSR`.
+- **(S) [ask] The domain controller asks a foreign name server, or its own zone is missing: then it does not find itself, and domain policies may silently not be applied**
+  - find: `Get-DnsClientServerAddress | Where-Object ServerAddresses | Format-Table InterfaceIndex,InterfaceAlias,ServerAddresses`, `Get-DnsServerZone (Get-ADDomain).DNSRoot`, `Resolve-DnsName "_ldap._tcp.dc._msdcs.$((Get-ADDomain).DNSRoot)" -Type SRV`. Signs: `gpupdate.exe /force` says "could not be updated successfully", the System log has event 1058 (`gpt.ini` cannot be read), `dcdiag.exe /q` says "could not be resolved". Before the first restart everything can still look fine
+  - fix: write the old servers down, then `Set-DnsClientServerAddress -InterfaceIndex NUMBER -ServerAddresses 127.0.0.1,::1` (more than one domain controller: another one first, then itself), `Clear-DnsClientCache`, `ipconfig.exe /registerdns`, `nltest.exe /dsregdns`, `gpupdate.exe /force`. Does `gpupdate.exe` still fail? That is normal at first: ask for a restart, then `gpupdate.exe /force` again. Zone missing: `Add-DnsServerPrimaryZone -Name DOMAIN -ReplicationScope Domain -DynamicUpdate Secure`, then the same commands
+  - check: the find command; `Get-ADDefaultDomainPasswordPolicy` shows the numbers of the policy; `dcdiag.exe /q`; `Resolve-DnsName example.com` (internet names stopped: the old server becomes a forwarder, `Add-DnsServerForwarder IP`)
+  - risk: a name server that the README asks for
+- **(S) [ask] Delegation: a computer or account may act as everybody**
+  - find: `Get-ADObject -LDAPFilter '(userAccountControl:1.2.840.113556.1.4.803:=524288)' -Properties sAMAccountName | Select-Object sAMAccountName`, `Get-ADObject -LDAPFilter '(|(msDS-AllowedToDelegateTo=*)(msDS-AllowedToActOnBehalfOfOtherIdentity=*))' -Properties sAMAccountName,msDS-AllowedToDelegateTo`
+  - fix: `Set-ADAccountControl NAME -TrustedForDelegation $false`, `Set-ADComputer NAME -PrincipalsAllowedToDelegateToAccount $null`
+  - check: the find command
+  - risk: domain controllers themselves are normal in the first list; a web server with Kerberos to a database
+- **(S) [do] Accounts without pre-authentication, with reversible passwords or DES**
+  - find: `Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true -or AllowReversiblePasswordEncryption -eq $true -or UseDESKeyOnly -eq $true' | Select-Object SamAccountName`
+  - fix: `Set-ADAccountControl NAME -DoesNotRequirePreAuth $false -AllowReversiblePasswordEncryption $false -UseDESKeyOnly $false`
+  - check: the find command
+  - risk: none on practice images
+- **(S) [ask] People with a service name (their password can be guessed offline)**
+  - find: `Get-ADUser -LDAPFilter '(&(servicePrincipalName=*)(!(sAMAccountName=krbtgt)))' -Properties ServicePrincipalName | Format-Table SamAccountName,ServicePrincipalName`
+  - fix: not a service: `Set-ADUser NAME -ServicePrincipalNames $null`; a service: a long random password
+  - check: `setspn.exe -L NAME`
+  - risk: SQL Server and IIS need their names
+- **(S) [ask] Somebody may copy all passwords (DCSync) or owns too much of the domain**
+  - find: `(Get-Acl "AD:\$((Get-ADDomain).DistinguishedName)").Access | Where-Object { $_.ObjectType -in '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2','1131f6ad-9c07-11d1-f79f-00c04fc2dcd2' -or $_.ActiveDirectoryRights -match 'GenericAll|WriteDacl|WriteOwner' } | Select-Object IdentityReference,ActiveDirectoryRights -Unique` (needs `Import-Module ActiveDirectory`)
+  - fix: `dsacls.exe "DC=corp,DC=example" /R NAME`
+  - check: the find command. Normal: Administrators, Domain Admins, Enterprise Admins, SYSTEM, (Enterprise) Domain Controllers, Enterprise Read-only Domain Controllers
+  - risk: never remove one of the normal names
+- **(S) [ask] Rights hidden on AdminSDHolder**
+  - find: `(Get-Acl "AD:\CN=AdminSDHolder,CN=System,$((Get-ADDomain).DistinguishedName)").Access | Where-Object { $_.ActiveDirectoryRights -match 'GenericAll|Write' } | Select-Object IdentityReference,ActiveDirectoryRights -Unique`
+  - fix: `dsacls.exe "CN=AdminSDHolder,CN=System,DC=corp,DC=example" /R NAME`
+  - check: again after an hour: Windows copies these rights to all admins every hour
+  - risk: as above
+- **(S) [ask] SID history: an account with the rights of another**
+  - find: `Get-ADObject -LDAPFilter '(sIDHistory=*)' -Properties sIDHistory,sAMAccountName | Select-Object sAMAccountName,sIDHistory`
+  - fix: `Set-ADUser NAME -Remove @{sIDHistory='S-1-5-21-...'}`
+  - check: the find command
+  - risk: a domain that was moved
+- **(S) [do] Everybody may add computers**
+  - find: `(Get-ADObject (Get-ADDomain).DistinguishedName -Properties ms-DS-MachineAccountQuota).'ms-DS-MachineAccountQuota'`
+  - fix: `Set-ADDomain (Get-ADDomain).DNSRoot -Replace @{'ms-DS-MachineAccountQuota'=0}`
+  - check: the find command
+  - risk: people who may join computers according to the README
+- **(S) [do] LDAP signing and channel binding, SMB signing**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters | Format-List LDAPServerIntegrity,LdapEnforceChannelBinding`
+  - fix: `Harden.ps1` (2 and at least 1), in the Default Domain Controllers Policy
+  - check: the find command, `dcdiag.exe /q`
+  - risk: old printers and programs that search the directory without signing: ask if the README names one
+- **(H) [do] Anonymous access to the directory**
+  - find: `(Get-ADObject "CN=Directory Service,CN=Windows NT,CN=Services,$((Get-ADRootDSE).configurationNamingContext)" -Properties dSHeuristics).dSHeuristics` (a `2` in seventh place allows it), `(Get-ADGroup 'Pre-Windows 2000 Compatible Access' -Properties member).member` (S-1-1-0 or S-1-5-7 in it is bad)
+  - fix: `Set-ADObject "CN=Directory Service,CN=Windows NT,CN=Services,$((Get-ADRootDSE).configurationNamingContext)" -Clear dSHeuristics`; take the group's member out
+  - check: the find command
+  - risk: other digits of `dSHeuristics` may be wanted: write the old value down
+- **(S) [ask] Trusts to other domains**
+  - find: `Get-ADTrust -Filter * | Format-Table Name,Direction,SIDFilteringQuarantined,ForestTransitive`
+  - fix: `netdom.exe trust`, only what the README does not name
+  - check: the find command
+  - risk: a partner company in the README
+- **(S) [ask] Old password of `krbtgt`**
+  - find: `Get-ADUser krbtgt -Properties PasswordLastSet | Select-Object PasswordLastSet`
+  - fix: reset once, wait at least 10 hours, reset again. Leave it unless the README asks
+  - check: `dcdiag.exe /q`
+  - risk: two resets in a row end all sign-ins
+- **(S) [ask] AD Recycle Bin**
+  - find: `Get-ADOptionalFeature -Filter "Name -eq 'Recycle Bin Feature'" | Select-Object EnabledScopes`
+  - fix: `Harden.ps1`
+  - check: the find command
+  - risk: cannot be switched off again, and objects that were deleted before cannot be restored any more. After the forensics questions
+- **(S) [do] Netlogon (Zerologon) and the recovery account (DSRM)**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters | Format-List FullSecureChannelProtection,VulnerableChannelAllowList,RequireSignOrSeal,SealSecureChannel`, `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa | Format-List DsrmAdminLogonBehavior`
+  - fix: no `VulnerableChannelAllowList`, `DsrmAdminLogonBehavior` missing or 0
+  - check: the find command
+  - risk: none
+- **(S) [ask] A module that reads passwords in the sign-in process**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa | Format-List 'Notification Packages','Security Packages','Authentication Packages'`
+  - fix: take the foreign name out. Normal: `scecli` (also `rassfm`), an empty or `""` list, `msv1_0`. Remove the DLL after a restart
+  - check: restart, sign in, the find command
+  - risk: an empty list instead of a corrected one can stop sign-ins
+
+## 5. IIS
+Copy first: `Backup-WebConfiguration -Name agent` (back: `Restore-WebConfiguration -Name agent`). All commands need `Import-Module WebAdministration`. Test before and after: `Invoke-WebRequest http://localhost -UseBasicParsing`, every site and page the README names.
+- **(S) [do] Folder lists**
+  - find: `Get-Website | ForEach-Object { "$($_.Name): $((Get-WebConfigurationProperty -Filter /system.webServer/directoryBrowse -PSPath "IIS:\Sites\$($_.Name)" -Name enabled).Value)" }`
+  - fix: `Set-WebConfigurationProperty -Filter /system.webServer/directoryBrowse -PSPath 'IIS:\Sites\SITE' -Name enabled -Value $false`
+  - check: open a folder without a start page
+  - risk: a download folder in the README: ask then
+- **(S) [do] Detailed errors, debugging, tracing**
+  - find: `Get-Website | ForEach-Object { $p = "IIS:\Sites\$($_.Name)"; "$($_.Name): errors $((Get-WebConfigurationProperty -Filter /system.webServer/httpErrors -PSPath $p -Name errorMode)) debug $((Get-WebConfigurationProperty -Filter /system.web/compilation -PSPath $p -Name debug).Value) trace $((Get-WebConfigurationProperty -Filter /system.web/trace -PSPath $p -Name enabled).Value)" }`
+  - fix: `errorMode` `DetailedLocalOnly`, `debug` and `trace` false, `customErrors` `RemoteOnly`
+  - check: ask for a page that does not exist from another computer
+  - risk: none
+- **(S) [ask] Application pools that run with too many rights**
+  - find: `Get-ChildItem IIS:\AppPools | ForEach-Object { "$($_.Name): $($_.State) $($_.processModel.identityType) $($_.processModel.userName)" }`
+  - fix: `Set-ItemProperty IIS:\AppPools\NAME -Name processModel.identityType -Value ApplicationPoolIdentity`
+  - check: the page, `Get-WebAppPoolState NAME`
+  - risk: the program may need rights to its folder or database: `icacls.exe FOLDER /grant "IIS AppPool\NAME:(OI)(CI)M"`
+- **(S) [ask] Sign-in and anonymous access**
+  - find: `Get-Website | ForEach-Object { $s = $_.Name; foreach ($a in 'anonymousAuthentication','basicAuthentication','windowsAuthentication') { "$s $a $((Get-WebConfigurationProperty -Filter "/system.webServer/security/authentication/$a" -PSPath 'IIS:\' -Location $s -Name enabled -ErrorAction SilentlyContinue).Value)" } }`
+  - fix: as the README says; Basic only with HTTPS
+  - check: open the page with and without an account
+  - risk: a public page needs anonymous access
+- **(S) [ask] HTTPS**
+  - find: `Get-WebBinding | Format-Table protocol,bindingInformation,sslFlags,certificateHash`, `Get-ChildItem Cert:\LocalMachine\My | Format-Table Subject,NotAfter,Thumbprint`
+  - fix: a binding with the certificate the README names. A self-made one (`New-SelfSignedCertificate`) only if it asks for HTTPS and has none
+  - check: `Test-NetConnection localhost -Port 443`
+  - risk: do not switch HTTP off or force HTTPS unless the README wants it
+- **(H) [ask] Old TLS versions and ciphers**
+  - find: `Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols -Recurse -ErrorAction SilentlyContinue | Get-ItemProperty | Select-Object PSPath,Enabled,DisabledByDefault`
+  - fix: `Enabled` = 0 and `DisabledByDefault` = 1 below `SSL 2.0\Server`, `SSL 3.0\Server`, `TLS 1.0\Server`, `TLS 1.1\Server`, then restart
+  - check: the pages, Remote Desktop and SQL Server after the restart
+  - risk: old programs and devices
+- **(S) [do] Who may write into web folders**
+  - find: `Get-Website | ForEach-Object { icacls.exe ([Environment]::ExpandEnvironmentVariables($_.physicalPath)) }`
+  - fix: no write or full access for Everyone, Users, IUSR, IIS_IUSRS: `icacls.exe FOLDER /remove:g Everyone`
+  - check: the page still works
+  - risk: upload folders need the right for the pool's account only: ask
+- **(S) [ask] Web shells and foreign files**
+  - find: `Get-ChildItem C:\inetpub -Recurse -File -Include *.asp,*.aspx,*.ashx,*.asmx,*.php,*.jsp,*.cshtml | Select-String -List 'cmd\.exe|powershell|Process\.Start|ProcessStartInfo|WScript\.Shell|eval\s*\(|FromBase64String|shell_exec|passthru|system\s*\('`, also the folders of all sites
+  - fix: copy, then remove
+  - check: the find command
+  - risk: a page of the real program that uses such a function
+- **(H) [do] Files that everybody can download: copies, databases, source code**
+  - find: `Get-ChildItem C:\inetpub -Recurse -Force -Include *.bak,*.old,*.sql,*.zip,*.config.*,*.mdf,*.txt,.git -ErrorAction SilentlyContinue | Select-Object FullName`
+  - fix: move them out of the web folder
+  - check: the address answers 404
+  - risk: `robots.txt` and files the page links to
+- **(S) [do] Modules and handlers from strange places**
+  - find: `Get-WebGlobalModule | Where-Object { $_.Image -notmatch '(?i)\\inetsrv\\|\\Microsoft\.NET\\|\\IIS\\' } | Format-Table Name,Image`, `Get-WebHandler -PSPath 'IIS:\' | Where-Object { $_.ScriptProcessor -and $_.ScriptProcessor -notmatch '(?i)inetsrv|Microsoft\.NET' } | Format-Table Name,ScriptProcessor`
+  - fix: **[ask]** remove the module or handler
+  - check: the pages
+  - risk: PHP and Python run through a handler
+- **(S) [do] WebDAV and request filtering**
+  - find: `Get-WindowsFeature Web-DAV-Publishing`, `(Get-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering -PSPath 'IIS:\' -Name allowDoubleEscaping).Value`, `(Get-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering/verbs -PSPath 'IIS:\' -Name Collection) | Format-Table verb,allowed`
+  - fix: `Set-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering -PSPath 'IIS:\' -Name allowDoubleEscaping -Value $false`; `Add-WebConfigurationProperty -Filter /system.webServer/security/requestFiltering/verbs -PSPath 'IIS:\' -Name . -Value @{verb='TRACE';allowed='False'}`; WebDAV off **[ask]**
+  - check: the pages
+  - risk: a program that uploads through WebDAV
+- **(H) [do] Headers that tell the version**
+  - find: `(Invoke-WebRequest http://localhost -UseBasicParsing).Headers`
+  - fix: `Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter /system.webServer/security/requestFiltering -Name removeServerHeader -Value $true`, remove `X-Powered-By` in "HTTP Response Headers"
+  - check: the find command
+  - risk: none
+- **(S) [do] Logging of the sites**
+  - find: `Get-Website | ForEach-Object { "$($_.Name): $($_.logFile.enabled) $($_.logFile.directory)" }`
+  - fix: `Set-ItemProperty 'IIS:\Sites\SITE' -Name logFile.enabled -Value $true`
+  - check: open a page, look into the newest file in `C:\inetpub\logs\LogFiles`
+  - risk: none
+- **(S) [ask] FTP in IIS: anonymous, without encryption, everybody sees everything**
+  - find: `Get-ChildItem IIS:\Sites | Where-Object { $_.bindings.Collection.protocol -contains 'ftp' } | ForEach-Object { "$($_.Name): anonymous $($_.ftpServer.security.authentication.anonymousAuthentication.enabled) control $($_.ftpServer.security.ssl.controlChannelPolicy) data $($_.ftpServer.security.ssl.dataChannelPolicy)" }`
+  - fix: `Set-ItemProperty 'IIS:\Sites\SITE' -Name ftpServer.security.authentication.anonymousAuthentication.enabled -Value $false`; encryption needs a certificate
+  - check: sign in with an account, try `anonymous`
+  - risk: the README may want anonymous downloads; devices that only know plain FTP
+
+## 6. DNS and DHCP
+Test before and after: `Resolve-DnsName NAME -Server 127.0.0.1`, one name inside and one outside.
+- **(S) [do] Everybody may copy a zone**
+  - find: `Get-DnsServerZone | Where-Object { -not $_.IsAutoCreated -and $_.ZoneType -eq 'Primary' } | Format-Table ZoneName,IsDsIntegrated,SecureSecondaries,DynamicUpdate`
+  - fix: `Set-DnsServerPrimaryZone ZONE -SecureSecondaries NoTransfer`
+  - check: the find command
+  - risk: a second name server in the README: then `-SecureSecondaries TransferToSecureServers -SecondaryServers ADDRESS`
+- **(S) [do] Everybody may change records**
+  - find: as above, `DynamicUpdate` = `NonsecureAndSecure`
+  - fix: `Set-DnsServerPrimaryZone ZONE -DynamicUpdate Secure` (zones in the directory), otherwise `None`
+  - check: the find command
+  - risk: DHCP that registers names: with `Secure` it goes on in a domain
+- **(S) [ask] Forwarders, recursion, conditional forwarders**
+  - find: `Get-DnsServerForwarder`, `Get-DnsServerRecursion`, `Get-DnsServerZone | Where-Object ZoneType -eq 'Forwarder' | Format-Table ZoneName,MasterServers`
+  - fix: `Set-DnsServerForwarder -IPAddress ADDRESS`: servers of the README or known ones
+  - check: `Resolve-DnsName example.com -Server 127.0.0.1`
+  - risk: without recursion the computers of the network find no outside names
+- **(S) [do] Cache, version, block list**
+  - find: `Get-DnsServerCache | Format-List EnablePollutionProtection,LockingPercent`, `Get-DnsServerGlobalQueryBlockList`, `(Get-DnsServerSetting -All -WarningAction SilentlyContinue).EnableVersionQuery`
+  - fix: `Set-DnsServerCache -PollutionProtection $true -LockingPercent 100`, `Set-DnsServerGlobalQueryBlockList -Enable $true`, `dnscmd.exe /config /enableversionquery 0`
+  - check: the find command
+  - risk: a real computer called `wpad` or `isatap`
+- **(H) [do] Limit for answers (against misuse in attacks)**
+  - find: `Get-DnsServerResponseRateLimiting`
+  - fix: `Set-DnsServerResponseRateLimiting -Mode Enable -Force`
+  - check: the find command
+  - risk: many computers behind one address
+- **(S) [ask] A DLL that DNS loads at the start**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters | Format-List ServerLevelPluginDll`
+  - fix: copy, `Remove-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters ServerLevelPluginDll`, `Restart-Service DNS`, then the DLL
+  - check: the find command, names are still found
+  - risk: none known
+- **(H) [ask] Records that lead somewhere wrong**
+  - find: `Get-DnsServerZone | Where-Object { -not $_.IsAutoCreated -and $_.ZoneType -eq 'Primary' } | ForEach-Object { Get-DnsServerResourceRecord -ZoneName $_.ZoneName } | Where-Object RecordType -in 'A','CNAME','MX' | Select-Object HostName,RecordType,@{n='Data';e={"$($_.RecordData.IPv4Address)$($_.RecordData.HostNameAlias)$($_.RecordData.MailExchange)"}}`
+  - fix: `Remove-DnsServerResourceRecord -ZoneName ZONE -Name NAME -RRType A -Force`
+  - check: `Resolve-DnsName NAME -Server 127.0.0.1`
+  - risk: records of servers that are off right now; never touch the `_msdcs` zone
+- **(H) [do] DNS log**
+  - find: `Get-DnsServerDiagnostics | Format-List EventLogLevel,SaveLogsToPersistentStorage,EnableLoggingToFile,LogFilePath`
+  - fix: `Set-DnsServerDiagnostics -EventLogLevel 7`
+  - check: the find command
+  - risk: complete debug logging needs much disk
+- **(S) [ask] DHCP: wrong gateway or name server, foreign scopes**
+  - find: `Get-DhcpServerv4Scope`, `Get-DhcpServerv4OptionValue -All`, `Get-DhcpServerv4Scope | ForEach-Object { Get-DhcpServerv4OptionValue -ScopeId $_.ScopeId -All }`
+  - fix: `Set-DhcpServerv4OptionValue -ScopeId SCOPE -Router ADDRESS -DnsServer ADDRESS`
+  - check: the find command
+  - risk: every computer of the network gets it
+- **(H) [do] DHCP: log, authorization, names in DNS**
+  - find: `Get-DhcpServerAuditLog`, `Get-DhcpServerInDC`, `Get-DhcpServerv4DnsSetting`
+  - fix: `Set-DhcpServerAuditLog -Enable $true`; unknown servers out of the list **[ask]**
+  - check: the find command
+  - risk: a DHCP server that is not in the list gives no addresses in a domain
+
+## 7. Remote Desktop, shares, printing, remote control
+- **(S) [ask] Remote Desktop on although nobody needs it, or off although the README wants it**
+  - find: `Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' | Format-List fDenyTSConnections`, README
+  - fix: `Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 1`
+  - check: `Test-NetConnection localhost -Port 3389`
+  - risk: you may be connected through it
+- **(S) [do] Its security: sign-in before the connection, encryption**
+  - find: `Get-CimInstance -Namespace root/cimv2/TerminalServices -ClassName Win32_TSGeneralSetting | Format-List TerminalName,UserAuthenticationRequired,SecurityLayer,MinEncryptionLevel`
+  - fix: `Harden.ps1` (1, 2, 3)
+  - check: a new connection before the old one is closed
+  - risk: very old clients
+- **(S) [ask] Who may use it, watching sessions, another port**
+  - find: `Get-LocalGroupMember -SID S-1-5-32-555 -ErrorAction SilentlyContinue`, `Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -ErrorAction SilentlyContinue | Format-List Shadow,MaxIdleTime,fPromptForPassword,fDisableCdm`, `Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' | Format-List PortNumber,InitialProgram`
+  - fix: only named people, `Shadow` 0, `MaxIdleTime` 900000, `fPromptForPassword` 1
+  - check: the find command
+  - risk: a different port in the README
+- **(S) [ask] Shares nobody needs, or open to everybody**
+  - find: `Get-SmbShare | Where-Object { -not $_.Special } | ForEach-Object { $s = $_; Get-SmbShareAccess $s.Name | ForEach-Object { "$($s.Name) ($($s.Path)): $($_.AccountName) $($_.AccessRight)" } }`, then `icacls.exe FOLDER`
+  - fix: `Revoke-SmbShareAccess NAME -AccountName Everyone -Force`, `Grant-SmbShareAccess NAME -AccountName 'GROUP' -AccessRight Change -Force`; not needed: `Remove-SmbShare NAME -Force`
+  - check: open the share as an authorized user
+  - risk: `NETLOGON` and `SYSVOL` on a DC must stay. The smaller of share and folder rights counts
+- **(S) [do] SMB: version 1, signing, guests, anonymous access**
+  - find: `Get-SmbServerConfiguration | Format-List EnableSMB1Protocol,RequireSecuritySignature,EncryptData,RejectUnencryptedAccess`, `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters | Format-List RestrictNullSessAccess,NullSessionShares,NullSessionPipes`, `Get-SmbClientConfiguration | Format-List RequireSecuritySignature,EnableInsecureGuestLogons`
+  - fix: `Harden.ps1`
+  - check: the shares
+  - risk: never switch SMB 2 off; forced encryption shuts out old devices
+- **(S) [ask] Printing**
+  - find: `Get-Service Spooler`, `Get-Printer -ErrorAction SilentlyContinue | Format-Table Name,Shared,PortName,DriverName`, `Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Printers\PointAndPrint' -ErrorAction SilentlyContinue`
+  - fix: no printer in the README: `Stop-Service Spooler; Set-Service Spooler -StartupType Disabled`; needed: only administrators may install drivers (`RestrictDriverInstallationToAdministrators` = 1)
+  - check: a test page
+  - risk: print server in the README
+- **(S) [ask] Remote PowerShell (WinRM)**
+  - find: `Get-Service WinRM`, `Get-ChildItem WSMan:\localhost\Service\Auth`, `Get-Item WSMan:\localhost\Service\AllowUnencrypted`, `Get-Item WSMan:\localhost\Client\TrustedHosts`
+  - fix: `Set-Item WSMan:\localhost\Service\Auth\Basic $false`, `Set-Item WSMan:\localhost\Service\AllowUnencrypted $false`, `Set-Item WSMan:\localhost\Client\TrustedHosts '' -Force` **[do]**; stopping the service is a question
+  - check: the find command
+  - risk: Server Manager and you may use it
+- **(S) [ask] OpenSSH server**
+  - find: `Get-Service sshd -ErrorAction SilentlyContinue`, `Get-Content C:\ProgramData\ssh\sshd_config -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*[^#\s]' }`, `Get-Content C:\ProgramData\ssh\administrators_authorized_keys -ErrorAction SilentlyContinue`
+  - fix: not in the README: stop and disable; otherwise no empty passwords, only known keys
+  - check: a new connection
+  - risk: you may be connected through it
+- **(H) [ask] NFS shares**
+  - find: `Get-WindowsFeature FS-NFS-Service`, `Get-Command Get-NfsShare -ErrorAction SilentlyContinue`
+  - fix: `Get-NfsShare`, `Revoke-NfsSharePermission`, no anonymous or root access
+  - check: from a client
+  - risk: Linux computers of the README
+
+## 8. Databases, mail and other programs
+The scripts do not look inside these. First: which program, which version, who uses it, which account runs it? `Get-CimInstance Win32_Service | Where-Object { $_.PathName -match 'sql|maria|postgre|hmail|filezilla|apache|httpd|nginx|tomcat|php|mongo|redis' } | Format-Table Name,State,StartName,PathName`
+- **(H) [ask] SQL Server: who is `sysadmin`, sign-in with `sa`**
+  - find: `sqlcmd.exe -S . -E -Q "SELECT name,is_disabled FROM sys.sql_logins; SELECT SERVERPROPERTY('IsIntegratedSecurityOnly'); EXEC sp_helpsrvrolemember 'sysadmin'"` (an instance: `-S .\NAME`)
+  - fix: `ALTER LOGIN sa DISABLE`; take foreign names out of `sysadmin`
+  - check: the program that uses the database
+  - risk: programs that sign in as `sa` or with SQL accounts: `IsIntegratedSecurityOnly` = 0 is then needed
+- **(H) [do] SQL Server: options that run commands**
+  - find: `sqlcmd.exe -S . -E -Q "SELECT name,value_in_use FROM sys.configurations WHERE name IN ('xp_cmdshell','clr enabled','Ole Automation Procedures','Ad Hoc Distributed Queries','remote access','cross db ownership chaining')"`
+  - fix: `sqlcmd.exe -S . -E -Q "EXEC sp_configure 'show advanced options',1; RECONFIGURE; EXEC sp_configure 'xp_cmdshell',0; RECONFIGURE"`
+  - check: the find command
+  - risk: jobs that use `xp_cmdshell`: look at `msdb.dbo.sysjobsteps` first
+- **(H) [ask] SQL Server: account, network, jobs, start procedures**
+  - find: `Get-CimInstance Win32_Service | Where-Object Name -match 'SQL' | Format-Table Name,StartName,State`, `sqlcmd.exe -S . -E -Q "SELECT name,enabled FROM msdb.dbo.sysjobs; SELECT name FROM master.sys.procedures WHERE is_auto_executed=1"`
+  - fix: a service account instead of `LocalSystem` only with SQL Server Configuration Manager; foreign jobs off
+  - check: the service starts, the program works
+  - risk: changing the account in `services.msc` breaks rights
+- **(H) [ask] MySQL and MariaDB**
+  - find: the path of `my.ini` is in `(Get-CimInstance Win32_Service | Where-Object Name -match 'mysql|maria').PathName`; in it `skip-grant-tables`, `bind-address`, `local-infile`, `secure-file-priv`; `mysql.exe -u root -pPASSWORD -e "SELECT user,host,plugin FROM mysql.user"` (only `-p` waits for the keyboard; the password is often in the web program's settings)
+  - fix: remove `skip-grant-tables`, `bind-address=127.0.0.1` if only this computer uses it, no empty or anonymous accounts
+  - check: the program that uses the database
+  - risk: the password stands in the program's configuration
+- **(H) [ask] Mail server hMailServer**
+  - find: hMailServer Administrator: Settings > Advanced > IP Ranges (who may send without signing in), Auto-ban, Protocols > SMTP > RFC compliance, Logging, TCP/IP ports; `Get-NetTCPConnection -State Listen | Where-Object LocalPort -in 25,110,143,465,587,993,995`
+  - fix: "Require SMTP authentication" for external to external, no relaying for "Internet", auto-ban on, administrator password set, logging on
+  - check: send and receive a message, try to send without an account
+  - risk: devices that send mail without an account; plain ports the README names
+- **(H) [ask] FTP server FileZilla**
+  - find: `Get-Content C:\ProgramData\filezilla-server\settings.xml,C:\ProgramData\filezilla-server\users.xml -ErrorAction SilentlyContinue | Select-String 'anonymous|tls|name=|password'`
+  - fix: no `anonymous`, TLS required, a password for the administration, only the folders that are needed
+  - check: sign in
+  - risk: old clients without TLS
+- **(H) [ask] Apache, PHP, XAMPP, Tomcat, phpMyAdmin**
+  - find (takes minutes): `Get-ChildItem C:\ -Include httpd.conf,php.ini,tomcat-users.xml,config.inc.php -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName`
+  - fix: `Options -Indexes`, `ServerTokens Prod`, `expose_php = Off`, `display_errors = Off`, `allow_url_include = Off`, no standard passwords, phpMyAdmin only from this computer
+  - check: the page
+  - risk: see `services.md`
+- **(H) [do] SNMP**
+  - find: `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SNMP\Parameters\ValidCommunities -ErrorAction SilentlyContinue`, `Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SNMP\Parameters\PermittedManagers -ErrorAction SilentlyContinue`
+  - fix: no `public`, only reading (4), only known computers. Not in the README: **[ask]** stop it
+  - check: `Get-Service SNMP -ErrorAction SilentlyContinue`
+  - risk: monitoring that the README names
+
+## 9. Certificates, Hyper-V and rarer roles
+- **(S) [ask] Which roles are installed at all?**
+  - find: `Get-WindowsFeature | Where-Object Installed | Format-Table Name,DisplayName`
+  - fix: `Uninstall-WindowsFeature NAME`, only if the README clearly does not need it
+  - check: the find command, a restart
+  - risk: **never remove `AD-Domain-Services`, `DNS` on a DC, or a role the README names**. A server with Certificate Services can neither become a domain controller nor stop being one
+- **(S) [ask] Certificate Services: a template that lets everybody become anybody**
+  - find: `certutil.exe -CATemplates`, `Audit.ps1` (ESC1 to ESC8), DC: `Get-ADObject -SearchBase "CN=Certificate Templates,CN=Public Key Services,CN=Services,$((Get-ADRootDSE).configurationNamingContext)" -LDAPFilter '(msPKI-Certificate-Name-Flag:1.2.840.113556.1.4.803:=1)' | Select-Object Name`
+  - fix: stop publishing it: `Remove-CATemplate NAME -Force`; or take "Enroll" away from ordinary users
+  - check: `certutil.exe -CATemplates`
+  - risk: templates that web servers and VPN need
+- **(S) [do] Certificate Services: names in the request**
+  - find: `certutil.exe -getreg policy\EditFlags`
+  - fix: `certutil.exe -setreg policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2`, `Restart-Service CertSvc`
+  - check: the find command
+  - risk: a program that asks for names this way
+- **(H) [do] Certificate Services: log**
+  - find: `certutil.exe -getreg CA\AuditFilter` ("cannot find the file" means: never switched on)
+  - fix: `certutil.exe -setreg CA\AuditFilter 127`, `auditpol.exe /set /subcategory:"Certification Services" /success:enable /failure:enable`, `Restart-Service CertSvc`
+  - check: the find command
+  - risk: none
+- **(H) [ask] Foreign root certificates**
+  - find: `Get-ChildItem Cert:\LocalMachine\Root | Sort-Object NotBefore -Descending | Select-Object -First 10 Subject,NotBefore,HasPrivateKey,Thumbprint`
+  - fix: export, then `Remove-Item Cert:\LocalMachine\Root\THUMBPRINT`
+  - check: the find command, `https` pages
+  - risk: the company's own authority (on a DC with Certificate Services it is normal)
+- **(H) [ask] Hyper-V**
+  - find: `Get-Command Get-VM -ErrorAction SilentlyContinue`, then `Get-VM`, `Get-VMSwitch`, `Get-VMNetworkAdapter -VMName *`, `Get-LocalGroupMember -SID S-1-5-32-578 -ErrorAction SilentlyContinue`
+  - fix: only named people in the group, no unknown machines, `MacAddressSpoofing` and `PortMirroring` off
+  - check: the find command
+  - risk: machines the README names must go on running
+- **(S) [ask] Update server (WSUS)**
+  - find: `Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate -ErrorAction SilentlyContinue | Format-List WUServer,WUStatusServer,DisableWindowsUpdateAccess`, `Get-Command Get-WsusServer -ErrorAction SilentlyContinue`
+  - fix: not in the README: remove `WUServer`, `WUStatusServer` and `AU\UseWUServer`
+  - check: `Update.ps1`
+  - risk: the company's own server in the README
+- **(H) [ask] VPN, routing, containers**
+  - find: `Get-Service RemoteAccess -ErrorAction SilentlyContinue`, `Get-VpnConnection -AllUserConnection -ErrorAction SilentlyContinue`, `Get-NetNat -ErrorAction SilentlyContinue`, `Get-Command docker.exe -ErrorAction SilentlyContinue`, `Get-Content C:\ProgramData\docker\config\daemon.json -ErrorAction SilentlyContinue`
+  - fix: a Docker port 2375 open to the network is as good as an administrator: close it
+  - check: `Get-NetTCPConnection -State Listen`
+  - risk: README
+
+## 10. Firewall and Defender
+- **(S) [do] Firewall on, incoming closed**
+  - find: `Get-NetFirewallProfile -PolicyStore ActiveStore | Format-Table Name,Enabled,DefaultInboundAction,LogBlocked`
+  - fix: `Harden.ps1 -CriticalService LIST` (it opens Windows' own rules of the named services first)
+  - check: every critical service **from another computer**, or ask the user to try
+  - risk: a program without a rule: see the next entry
+- **(S) [ask] Rules that let everything in, and missing rules**
+  - find: `Get-NetFirewallRule -Enabled True -Direction Inbound -Action Allow -PolicyStore ActiveStore | Where-Object { -not $_.Group } | ForEach-Object { $p = $_ | Get-NetFirewallPortFilter; $a = $_ | Get-NetFirewallApplicationFilter; "$($_.DisplayName): $($p.Protocol) $($p.LocalPort) $($a.Program)" }`
+  - fix: `Disable-NetFirewallRule -Name NAME`; needed port: `New-NetFirewallRule -DisplayName 'README: hMail' -Direction Inbound -Protocol TCP -LocalPort 25,143 -Action Allow`
+  - check: the service from another computer
+  - risk: block rules win over allow rules: `Get-NetFirewallRule -Enabled True -Action Block`
+- **(S) [do] Forwarded ports**
+  - find: `netsh.exe interface portproxy show all`
+  - fix: `netsh.exe interface portproxy delete v4tov4 listenport=PORT listenaddress=ADDRESS`
+  - check: the find command
+  - risk: a forward the README names: ask then
+- **(S) [do] Defender off or partly off**
+  - find: `Get-MpComputerStatus | Format-List AMServiceEnabled,RealTimeProtectionEnabled,IsTamperProtected,AntivirusSignatureAge`, `Get-MpPreference | Format-List Disable*`, `Get-ChildItem 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -Recurse -ErrorAction SilentlyContinue`
+  - fix: `Harden.ps1` (it also removes the policy)
+  - check: the find command after a restart
+  - risk: another virus scanner in the README
+- **(S) [ask] Exclusions**
+  - find: `Get-MpPreference | Format-List ExclusionPath,ExclusionProcess,ExclusionExtension,ExclusionIpAddress`
+  - fix: `Remove-MpPreference -ExclusionPath PATH`
+  - check: the find command
+  - risk: **leave exclusions of the scoring software**, and those of a database in the README
+- **(H) [do] Threats that Defender lets through**
+  - find: `Get-MpPreference | Format-List ThreatIDDefaultAction_Ids,ThreatIDDefaultAction_Actions,*ThreatDefaultAction`, `Get-MpThreatDetection | Select-Object -First 5`
+  - fix: `Remove-MpPreference -ThreatIDDefaultAction_Ids ID`
+  - check: the find command
+  - risk: none
+- **(H) [do] Proxy and name servers of the computer itself**
+  - find: `netsh.exe winhttp show proxy`, `Get-DnsClientServerAddress -AddressFamily IPv4`, `Get-Content C:\Windows\System32\drivers\etc\hosts | Where-Object { $_ -match '^\s*[^#\s]' }`
+  - fix: `netsh.exe winhttp reset proxy`; foreign lines out of `hosts`
+  - check: `Resolve-DnsName example.com`
+  - risk: a DC must ask itself or another DC for names, not an outside server
+
+## 11. Services, malware, persistence
+Order: write down what it is (forensics!), find **everything** that starts it, take that away, stop it, copy it, remove it. Then restart and look again.
+- **(S) [ask] Services from strange places**
+  - find: `Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName -notmatch '(?i)^"?C:\\Windows\\(system32|servicing|Microsoft\.NET)' } | Format-Table Name,State,StartName,PathName`
+  - fix: `Stop-Service NAME; Set-Service NAME -StartupType Disabled`, later `sc.exe delete NAME`
+  - check: the find command
+  - risk: programs of the README
+- **(S) [do] Service paths without quotes, folders everybody may write into**
+  - find: `Get-CimInstance Win32_Service | Where-Object { $_.PathName -match '^[^"].* .*\.exe' -and $_.PathName -notmatch '(?i)^C:\\Windows\\' } | Format-Table Name,PathName`, `icacls.exe FOLDER`
+  - fix: put the path in quotes in `HKLM:\SYSTEM\CurrentControlSet\Services\NAME` > `ImagePath`
+  - check: the service starts
+  - risk: parameters stay outside the quotes
+- **(S) [ask] Services that load a foreign DLL, or start something when they fail**
+  - find: `Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Services -ErrorAction SilentlyContinue | ForEach-Object { $d = (Get-ItemProperty "$($_.PSPath)\Parameters" -ErrorAction SilentlyContinue).ServiceDll; if ($d -and $d -notmatch '(?i)system32') { "$($_.PSChildName): $d" } }`, `sc.exe qfailure NAME`
+  - fix: the original path (compare with another Server 2022), or disable the service
+  - check: the find command after a restart
+  - risk: a wrong path stops a part of Windows
+- **(S) [ask] Scheduled tasks, also hidden ones**
+  - find: `Get-ScheduledTask | Where-Object State -ne 'Disabled' | ForEach-Object { $t = $_; $t.Actions | Where-Object Execute | ForEach-Object { "$($t.TaskPath)$($t.TaskName) [$($t.Principal.UserId)]: $($_.Execute) $($_.Arguments)" } }`; `Audit.ps1` compares with the registry (a task without rights is not shown)
+  - fix: `Disable-ScheduledTask`, later `Unregister-ScheduledTask NAME -Confirm:$false`
+  - check: the find command
+  - risk: backup and update jobs of the README
+- **(S) [ask] Starts with the sign-in: Run keys, Startup folders, Winlogon, start scripts**
+  - find: `foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run') { Get-ItemProperty $k -ErrorAction SilentlyContinue }`, `Get-ChildItem 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp','C:\Users\*\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup' -Force -ErrorAction SilentlyContinue`, `Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' | Format-List Shell,Userinit`
+  - fix: remove the entry. Normal: `Shell` = `explorer.exe`, `Userinit` = `C:\Windows\system32\userinit.exe,`
+  - check: a new sign-in
+  - risk: a wrong `Userinit` stops every sign-in: check it twice
+- **(S) [do] Programs started instead of others (Image File Execution Options), sticky keys**
+  - find: `Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options','HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit' -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.Debugger -or $_.MonitorProcess } | Select-Object PSChildName,Debugger,MonitorProcess`, `Get-AuthenticodeSignature C:\Windows\System32\sethc.exe,C:\Windows\System32\utilman.exe,C:\Windows\System32\osk.exe | Format-Table Path,Status`, `(Get-Item C:\Windows\System32\sethc.exe).VersionInfo.OriginalFilename` (normal: `sethc.exe` or `sethc.exe.mui`)
+  - fix: remove `Debugger`; replaced files: `sfc.exe /scanfile=C:\Windows\System32\sethc.exe`
+  - check: the find command
+  - risk: none
+- **(S) [ask] WMI subscriptions**
+  - find: `foreach ($c in '__EventFilter','__EventConsumer','__FilterToConsumerBinding') { Get-CimInstance -Namespace root/subscription -ClassName $c | Format-List * }`
+  - fix: `Get-CimInstance -Namespace root/subscription -ClassName __EventFilter -Filter "Name='NAME'" | Remove-CimInstance`, the same for consumer and binding
+  - check: the find command
+  - risk: `SCM Event Log Filter` and its consumer are normal
+- **(H) [ask] Rarer places**
+  - find: `Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' | Format-List BootExecute,SetupExecute` (normal: `autocheck autochk *`), `Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\NetworkProvider\Order' | Format-List ProviderOrder`, `Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers' | ForEach-Object { "$($_.PSChildName) $($_.GetValue(''))" }`, `[Environment]::GetEnvironmentVariables('Machine')` (`COR_PROFILER`, `PATH`, `PSModulePath`)
+  - fix: only what is clearly foreign
+  - check: restart, sign in
+  - risk: an error here can stop the start of Windows: snapshot first
+- **(S) [do] PowerShell profiles and start commands of `cmd`**
+  - find: `Get-ChildItem C:\Windows\System32\WindowsPowerShell\v1.0\*profile.ps1,C:\Users\*\Documents\WindowsPowerShell\*profile.ps1 -Force -ErrorAction SilentlyContinue`, `Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Command Processor','HKCU:\SOFTWARE\Microsoft\Command Processor' -ErrorAction SilentlyContinue | Format-List AutoRun`
+  - fix: copy, then remove
+  - check: a new window
+  - risk: a harmless profile of an admin: read it
+- **(H) [ask] Processes and connections**
+  - find: `Get-NetTCPConnection -State Listen,Established | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "$($_.LocalAddress):$($_.LocalPort) $($_.RemoteAddress):$($_.RemotePort) $($_.State) $($p.Name) $($p.Path)" }`, `Get-Process | Where-Object Path | Select-Object -ExpandProperty Path -Unique | Get-AuthenticodeSignature | Where-Object Status -ne 'Valid' | Format-Table Path,Status`
+  - fix: as at the top of this part
+  - check: after a restart
+  - risk: many honest programs are not signed
+- **(S) [ask] Drivers and test mode**
+  - find: `Get-CimInstance Win32_SystemDriver | Where-Object { $_.State -eq 'Running' -and $_.PathName -notmatch '(?i)\\Windows\\System32\\(drivers|DriverStore)' } | Format-Table Name,PathName`, `bcdedit.exe /enum '{current}'`
+  - fix: `bcdedit.exe /set testsigning off`, `bcdedit.exe /set nointegritychecks off`; foreign driver: disable, restart
+  - check: the find command
+  - risk: drivers of the virtual machine
+- **(S) [do] Changed system files**
+  - find: `sfc.exe /verifyonly`
+  - fix: `sfc.exe /scannow`, if that fails `DISM.exe /Online /Cleanup-Image /RestoreHealth`
+  - check: the find command
+  - risk: takes long
+
+## 12. Software, updates, files
+- **(S) [ask] Programs that are not allowed or not needed**
+  - find: `Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*,HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object DisplayName | Sort-Object DisplayName | Format-Table DisplayName,DisplayVersion,Publisher`, `Get-ChildItem 'C:\Program Files','C:\Program Files (x86)',C:\Tools,C:\Users\*\Downloads,C:\Users\*\Desktop -ErrorAction SilentlyContinue`
+  - fix: uninstall in Settings; portable ones: copy, remove
+  - check: the find command, no folder, task or service left
+  - risk: README, "our network team uses ..."
+- **(S) [do] Old parts of Windows**
+  - find: `Get-WindowsFeature FS-SMB1,PowerShell-V2,Telnet-Client,TFTP-Client,Simple-TCPIP,Web-DAV-Publishing | Format-Table Name,InstallState`
+  - fix: `Harden.ps1`
+  - check: the find command after a restart
+  - risk: an old device that needs SMB 1 in the README
+- **(S) [ask] Windows updates**
+  - find: `Update.ps1` (shows, changes nothing), `Get-HotFix | Sort-Object InstalledOn -Descending -ErrorAction SilentlyContinue | Select-Object -First 5`, `Get-Service wuauserv,BITS,UsoSvc`
+  - fix: `Update.ps1 -Apply`. Slow: near the end, with a new snapshot
+  - check: `Update.ps1` again after the restart
+  - risk: needs a restart; a version that the README fixes
+- **(S) [do] Updates by themselves**
+  - find: `Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU -ErrorAction SilentlyContinue | Format-List NoAutoUpdate,AUOptions,UseWUServer`
+  - fix: `Harden.ps1`
+  - check: the find command
+  - risk: none
+- **(H) [ask] Old versions of the README's programs**
+  - find: the version in the program itself, compared with the maker's page
+  - fix: `Update.ps1 -Apply -SkipWindows` for Firefox and Thunderbird, the rest with the maker's installer. Copy settings and data first
+  - check: the program starts, the service answers
+  - risk: big jumps of a database or web program: ask, snapshot
+- **(S) [ask] Media, archives, password lists**
+  - find (takes minutes; `Audit.ps1` searches too): `Get-ChildItem C:\Users,C:\inetpub,C:\Shares -Recurse -Force -File -Include *.mp3,*.mp4,*.avi,*.mkv,*.wav,*.torrent,*.zip,*.7z,*.kdbx,*passw*,*.pcap -ErrorAction SilentlyContinue | Select-Object FullName,Length`
+  - fix: copy, then remove
+  - check: the find command, also the Recycle Bin (`C:\$Recycle.Bin`)
+  - risk: forensics questions first; files that a page or program needs
+- **(S) [do] Internet Explorer's extra protection and SmartScreen**
+  - find: `Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{A509B1A7-37EF-4b3f-8CFC-4F3A74704073}' | Format-List IsInstalled`, `Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\System -ErrorAction SilentlyContinue | Format-List EnableSmartScreen`
+  - fix: `Harden.ps1`
+  - check: the find command
+  - risk: none
+- **(S) [do] PowerShell's execution policy**
+  - find: `Get-ExecutionPolicy -List`
+  - fix: `Set-ExecutionPolicy RemoteSigned -Scope LocalMachine -Force`, as the last step
+  - check: the find command
+  - risk: scripts of the README that are not signed go on working with `RemoteSigned`
+
+## What costs penalties most often on a server
+1. **A critical service is stopped or its role removed.** Before every "stop", "disable" and "uninstall": README, then ask.
+2. **An authorized admin loses the rights** through a group that was cleaned up.
+3. **The password of a service account is changed** or expires: the service runs until the next restart, then it is dead.
+4. **`Everyone` is taken from a share, and nobody is put in.**
+5. **The firewall is on, but a program without its own rule** (mail server, FTP server, database) cannot be reached any more.
+6. **On a DC the setting is changed locally** and comes back an hour later, or a policy hits all computers.
+7. **Name servers of a DC point to the internet:** sign-ins get slow or fail.
+8. **Nobody restarted.** Restart once near the end and test everything again.

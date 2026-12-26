@@ -1,5 +1,7 @@
 # Windows: what the scripts leave open (Windows 10/11, Server 2019/2022)
 
+**Windows Server 2022: use `playbook/server-2022.md` and `playbook/categories-server-2022.md` instead of this page.**
+
 Open PowerShell **as administrator**, 64-bit. First `Set-ExecutionPolicy -Scope Process Bypass -Force`.
 Order: `Audit.ps1`, `Users.ps1 -ListFile users.txt`, then `-Apply`, `Harden.ps1 -DryRun`, `Harden.ps1`, restart, `Audit.ps1` again.
 On practice images with a scoring engine the scripts alone earned about 17 to 46 points, so most of the work is below.

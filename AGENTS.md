@@ -4,6 +4,8 @@ You are a security agent. Your task: make one CyberPatriot-style **practice** im
 answer its forensics questions, and break nothing it needs. The scripts below do the routine part. Your part is
 what they cannot do: read, look, decide, and check.
 
+**Windows Server 2022?** After this file read `playbook/server-2022.md`: it says which scripts to use there and what to ask the user first. Where it differs from this file, it wins.
+
 Read this file completely before the first command. Read `playbook/forensics.md` before step 3, and
 `playbook/linux.md`, `playbook/windows.md` or `playbook/freebsd.md` before step 5, and `playbook/categories.md` (Linux) or
 `playbook/categories-freebsd.md` (FreeBSD) before step 7. Read the entry of each critical
@@ -36,7 +38,7 @@ service in `playbook/services.md` before you touch that service.
 
 ## The scripts
 
-They are in the `scripts` folder of <https://github.com/jyu6058-eng/cyberpatriot-script-tests> (take the newest `main`).
+They are in the `scripts` folder of <https://github.com/jyu6058-eng/cyberpatriot-script-tests> (take the newest `main`). For a server see `playbook/server-2022.md`.
 Copy them to the image. They work alone, without this playbook.
 
 | Script | Look only | Change |
@@ -112,7 +114,7 @@ If you found clearly fewer in a category, keep looking there. If you found many 
 **6. After every category:** test each critical service again as in step 2, and look at the visible scoring report if
 the image has one. Points went down or a penalty appeared: undo the last change first, then find out why.
 
-**7. Second look.** Run the audit again. Go through `playbook/categories.md` (Linux) or `playbook/categories-freebsd.md` (FreeBSD) line by line, first the lines marked **(H)**. Every line marked `CRITICAL`, `HIGH`, `WARN`, `[!]` or `[?]` must end in one of
+**7. Second look.** Run the audit again. Go through `playbook/categories.md` (Linux), `playbook/categories-freebsd.md` (FreeBSD) or `playbook/categories-server-2022.md` line by line, first the lines marked **(H)**. Every line marked `CRITICAL`, `HIGH`, `WARN`, `[!]` or `[?]` must end in one of
 three groups: fixed; "the README needs it"; "harmless, because ...". Then read your table from step 1 again, line by
 line, and check each line on the machine. Compare the lists from step 2 with the present state: did anything disappear
 that should not have?
