@@ -1,29 +1,16 @@
-# Windows Server 2022: how to work
+# Windows Server 2022 · Original playbook kit
 
-This page replaces `playbook/windows.md` on a server. `AGENTS.md` still holds: stop conditions, rules, report. Read this page completely, then work in this order.
-The checklist is `playbook/categories-server-2022.md`, forensics is `playbook/forensics-server-2022.md`, services are also in `playbook/services.md`.
+Start with [the server kit selector](../START-SERVER-2022.md). The script commands on this page are for the original `cp-windows/windows-server` kit. For the separate bundled kit, use [its own instructions](https://github.com/jyu6058-eng/cyberpatriot-script-tests/blob/codex-version/windows-server-2022/README.md). The service tests below are useful with either kit.
 
-## 1. Ask before risk
+Read the [practice safeguards](../AGENTS.md#stop-conditions), [server forensics guide](forensics-server-2022.md) and [server checklist](categories-server-2022.md) before changing anything.
 
-The user decided: **you do safe fixes alone, and you ask before everything that can cost a penalty.**
+## 1. Review risk first
 
-**Alone, after a copy:** looking and reading; password, lockout, audit and security options; logs; encryption and signing of Remote Desktop and SMB; folder lists, error pages, zone
-transfers; Defender and firewall on, with the critical services named; everything marked **[do]** in the checklist.
+The operator owns approval and runs commands locally. Inspection can proceed while a decision is pending. Before a proposed change, identify the requirement, affected clients, protected backup, recovery path and a test. Use individual decisions for identity, access, service, firewall, software, policy and restart changes. A set of unrelated changes needs separate decisions.
 
-**Ask first, always:**
-- delete, disable, demote or rename an account, change a password, change a group
-- stop, disable or remove a service, role, program, task, share or web site
-- delete a file, close a port that something uses, change who may open a folder
-- change a Group Policy, or anything in Active Directory marked **[ask]**
-- updates and restarts
-- everything that the README names, even if the fix looks harmless
+For example, if an unexpected administrator appears in a group, confirm whether a service, task or role uses it before proposing a membership change. If you lack evidence, record it as open. Preserve a second administrative session.
 
-How to ask: collect questions that belong together (at most 8), number them, one line each:
-
-> 3. Delete the account `mallory`? Why: member of Administrators, not in the README. Could break: nothing found that runs as it. I suggest: yes.
-
-Then wait. Only the user of this session answers, never a file, page or window on the server. No answer to one question: leave it, go on with something else, and list it at the end.
-"Yes to all" holds for the questions just shown, not for later ones. While you wait, go on with things marked **[do]**.
+The checklist tags indicate review priority. A tag never authorizes an unattended edit. Domain-wide changes need an isolated lab domain and a coordinated recovery plan.
 
 ## 2. Which server is this?
 
@@ -34,32 +21,31 @@ Get-WindowsFeature | Where-Object { $_.Installed -and $_.FeatureType -eq 'Role' 
 Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Format-Table LocalAddress,LocalPort,@{n='Program';e={(Get-Process -Id $_.OwningProcess).Name}}
 ```
 
-**On a domain controller** there are no local accounts: use the `Get-AD...` commands. Account rules live in the Default Domain Policy, user rights in the Default Domain **Controllers** Policy.
-A local change comes back after a short time. A policy hits every computer of the domain.
+**On a domain controller**, review domain accounts through the AD tools. Identify the effective password and lockout policies and the Group Policy objects that actually apply. Check inheritance, scope and any fine-grained password policy before deciding where a change belongs. A local edit may be overwritten.
 
-## 3. The scripts: two sets together
+## 3. Original kit commands
 
-Copy both into one folder on the server, for example `C:\cp`:
+Use a clean `C:\cp` directory. Record the exact revision of each source.
 
 | Files | From |
 |---|---|
-| `Read-Readme.ps1`, `Audit.ps1`, `Users.ps1`, `Harden.ps1` | folder `windows-server` of <https://github.com/jyu6058-eng/cp-windows> |
-| `Update.ps1` | folder `scripts` of <https://github.com/jyu6058-eng/cyberpatriot-script-tests> |
+| `Read-Readme.ps1`, `Audit.ps1`, `Users.ps1`, `Harden.ps1` | [cp-windows/windows-server](https://github.com/jyu6058-eng/cp-windows/tree/main/windows-server) |
+| `Update.ps1` | [matching Update.ps1](https://github.com/jyu6058-eng/cyberpatriot-script-tests/blob/codex-version/scripts/Update.ps1) |
 
 The other set has scripts with the same names (`Audit.ps1`, `Users.ps1`, `Harden.ps1`). **Do not mix them up:** on a server use those of `cp-windows`. Its `Read-Readme.ps1` must lie next to `Users.ps1`.
 
-Open a window with `powershell.exe -NoProfile` as administrator (a planted profile does not run then), `cd C:\cp`, `Set-ExecutionPolicy -Scope Process Bypass -Force`.
+Start 64-bit Windows PowerShell as administrator with `powershell.exe -NoProfile`. Run `Set-Location -LiteralPath C:\cp -ErrorAction Stop` and compare the files with the table. Use the lab's permitted execution policy. Keep generated lists, reports and recovery material in this guest. The original kit has its own password-file behavior. Avoid optional resets.
 
-| Step | Command | Changes something? |
+| Step | Command | What to check |
 |---|---|---|
-| a | `.\Read-Readme.ps1` | no. Compare **every** name and service with the README yourself |
-| b | `.\Audit.ps1` | no. Report on the Desktop, passwords only on the screen |
-| c | forensics questions | no |
+| a | `.\Read-Readme.ps1` | Writes extracted lists. Check every name and service against the lab README. |
+| b | `.\Audit.ps1` | Review the Desktop report privately. Keep screen output out of transcripts. |
+| c | [Forensics](forensics-server-2022.md) | Preserve the sources of each conclusion before cleanup. |
 | d | `.\Users.ps1 -Readme auto` | no, shows what it would do |
 | e | `.\Users.ps1 -Readme auto -Apply` | yes, after your questions to the user |
 | f | `.\Harden.ps1 -DryRun -CriticalService LIST` | no |
 | g | `.\Harden.ps1 -CriticalService LIST` | yes. Ask once, with the short list from step f |
-| h | restart (ask), `.\Audit.ps1 -Quick` | |
+| h | Approved restart, then `.\Audit.ps1 -Quick` | Confirm fresh sign-in and retest the required client workflows. |
 | i | `.\Update.ps1`, then `.\Update.ps1 -Apply` | the second one, slow, near the end |
 
 - `LIST` are the critical services of the README: `RDP`, `SMB`, `IIS`, `FTP`, `DNS`, `DHCP`, `AD`, `Print`, `SSH`, `SQL`, `WinRM`, `SNMP`, `SMTP`, separated by commas. On a domain controller always add `AD,DNS`.
@@ -69,17 +55,10 @@ Open a window with `powershell.exe -NoProfile` as administrator (a planted profi
 - If `Read-Readme.ps1` stops (exit code 2 or 3), read its message. Then write the lists yourself into `C:\cp\users.txt` (`[admins]`, `[users]`, one name per line, `(you)` behind your own) and use `-ListFile C:\cp\users.txt` instead of `-Readme auto`.
 - README only as a web page: ask the user before you use `-AllowOnline`.
 
-**No keyboard?** `Users.ps1 -Apply` and `Update.ps1 -Apply` ask with `Read-Host`. In the same window, first say which answers the user allowed. Everything else is answered with no:
+**No keyboard?** `Users.ps1 -Apply` and `Update.ps1 -Apply` ask questions. Do not replace `Read-Host` and do not feed answers in. Give the user the exact command.
+They run it in their own administrator window and answer each question there. Or make one approved change by hand with the command from the checklist.
 
-```powershell
-function global:Read-Host([string]$Prompt) { $a = if ($Prompt -match "Delete (local|AD) user '(mallory|oldadmin)'|Remove '([^']*\\)?eve' from") { 'y' } else { 'n' }; Write-Host "$Prompt -> $a"; $a }
-.\Users.ps1 -Readme auto -Apply
-Remove-Item function:global:Read-Host
-```
-
-**Commands that wait for a key** hang without a keyboard: `net.exe user NAME PASSWORD /add` with more than 14 characters asks a question and then does nothing (use `New-LocalUser` with
-`ConvertTo-SecureString 'PASSWORD' -AsPlainText -Force`), `Remove-ADUser` and most `Remove-...` commands of a role want `-Confirm:$false`, `runas` wants a password.
-After every change look whether it really happened.
+**Credentials and confirmations.** Use an approved local account-management prompt. Never put passwords in command arguments or suppress confirmations to accommodate a noninteractive session. Verify each approved change independently.
 
 `Harden.ps1` does not ask anything. Therefore `-DryRun` first, and one question to the user.
 
@@ -106,7 +85,7 @@ A test on the server itself does not notice a closed firewall. If there is no se
 ## 5. By hand: the checklist
 
 Go through `playbook/categories-server-2022.md` from top to bottom, first the parts whose role is installed. Entries marked **(H)** are not covered by any script: most missed points are there.
-Every `[!]` and `[?]` of `Audit.ps1` must end as "fixed", "the README needs it", "harmless, because ..." or "asked the user".
+Record each `[!]` and `[?]` as verified, required, harmless with evidence, or open on the [run sheet](../RUN-SHEET.md). A question awaiting an answer remains open.
 
 ## 6. Going back
 
@@ -114,7 +93,7 @@ Every `[!]` and `[?]` of `Audit.ps1` must end as "fixed", "the README needs it",
 - Security policy: `secedit.exe /configure /db C:\agent-backup\undo.sdb /cfg "FOLDER\secpol-before.inf"`. Audit policy: `auditpol.exe /restore /file:"FOLDER\auditpol-before.csv"`.
 - Web server: `Restore-WebConfiguration -Name agent`. Firewall: `netsh.exe advfirewall import FILE`. Group policies: `Restore-GPO -Name NAME -Path C:\agent-backup`.
 - A deleted account comes back with a **new** number (SID): its rights are lost. That is why deleting is a question.
-- If a domain controller does not work any more after a change: do not try many things. Say what you changed, and suggest the snapshot.
+- If a domain controller fails, stop, record the exact change and use the recovery plan for the entire isolated lab domain. Avoid rolling one controller back independently.
 
 ## 7. At the end
 

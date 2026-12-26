@@ -67,7 +67,7 @@ Commands can be copied as they are; NAME, GROUP, ZONE stand for the real thing. 
 - **(S) Lockout is configured but never counts (`authfail` behind `pam_deny`)**
   - find: order of lines in `common-auth`
   - fix: move it in front
-  - check: six wrong passwords, then the right one must fail; afterwards `faillock --user NAME --reset`
+  - check: read the order again, then a normal sign-in in a second window. Do not guess passwords to test it
   - risk: locking yourself out: keep a root shell open
 - **(S) A `sufficient` line that accepts everybody (`pam_localuser`, `pam_wheel trust`, a module without a package)**
   - find: `grep -rnE 'sufficient|done' /etc/pam.d`
@@ -79,8 +79,8 @@ Commands can be copied as they are; NAME, GROUP, ZONE stand for the real thing. 
   - fix: change that number
   - check: as the user: `passwd` with a short one
 - **(H) A weak password of an authorized user (name, "password", company)**
-  - find: take the hash from `/etc/shadow` and compare: `perl -e 'print crypt($ARGV[0],$ARGV[1])' 'GUESS' 'HASH'` prints the same hash if the guess is right (also for `$y$`)
-  - fix: set a new one, tell the user
+  - find: weak or shared passwords that the README shows, and `passwd -S NAME` for an empty or very old one. Do not guess passwords or test hashes
+  - fix: ask, then a different strong one for each account with `passwd NAME`. The user types it
   - risk: your own account; accounts that a device uses, such as a scanner
 - **(H) A service has its own password file (web login, Samba, database, VNC)**
   - find: `find / -xdev -name '*.htpasswd' -o -name passdb.tdb`

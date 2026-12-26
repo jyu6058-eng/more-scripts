@@ -3,7 +3,7 @@
 Read `playbook/server-2022.md` first. Go through this list line by line after the scripts.
 
 - **(S)** = `Audit.ps1` or `Harden.ps1` of cp-windows looks at it: check that its finding was dealt with. **(H)** = by hand, no script finds it.
-- **[do]** = you may fix it alone, after a copy. **[ask]** = ask the user first and wait for the answer. The question names the thing, the reason, the README sentence and what could break.
+- **[do]** marks a routine review. **[ask]** marks a decision that needs particular care. These tags grant no permission to apply changes. The operator reviews the exact action, reason, impact and recovery plan before acting.
 
 Commands are for Windows PowerShell 5.1 as administrator. NAME, ZONE, SITE, GROUP stand for the real thing. Copies go to `C:\agent-backup`.
 Rule for every line: look, compare with the README, copy, change, then **check the effect, not the setting**. "DC" means: only on a domain controller.
